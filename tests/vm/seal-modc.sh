@@ -24,6 +24,14 @@ fi
 
 echo "SEAL_MODC_BEGIN"
 
+# A hard power-off can leave pacman's lock behind. Remove it when that process is gone.
+if [ -f /var/lib/pacman/db.lck ]; then
+	lockpid=$(cat /var/lib/pacman/db.lck 2>/dev/null || true)
+	if [ -z "$lockpid" ] || [ ! -d "/proc/${lockpid}" ]; then
+		sudo rm -f /var/lib/pacman/db.lck
+	fi
+fi
+
 sudo pacman -Sy --needed --noconfirm cloud-init cloud-guest-utils qemu-guest-agent openssh
 # cloud-init 26 replaced cloud-init.service with these units. The generator
 # starts cloud-init.target when it finds the NoCloud seed.
