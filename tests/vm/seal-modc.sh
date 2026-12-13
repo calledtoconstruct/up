@@ -33,13 +33,131 @@ if [ -f /var/lib/pacman/db.lck ]; then
 fi
 
 sudo pacman -Sy --needed --noconfirm cloud-init cloud-guest-utils qemu-guest-agent openssh
-# cloud-init 26 replaced cloud-init.service with these units. The generator
-# starts cloud-init.target when it finds the NoCloud seed.
-for unit in cloud-init-local.service cloud-init-main.service cloud-init-network.service cloud-config.service cloud-final.service qemu-guest-agent.service sshd.service lightdm.service; do
-	if ! systemctl cat "$unit" >/dev/null 2>&1; then
-		echo "seal-modc: missing unit $unit" >&2
-		exit 1
+# Arch's cloud-init 26 package ships empty unit files, which systemd treats as
+# masked. Write the four boot stages when a unit file is empty.
+write_unit() {
+	local unit="$1"
+	local dest="/usr/lib/systemd/system/$unit"
+	if [ -s "$dest" ] && [ ! -L "$dest" ]; then
+		return 0
 	fi
+	echo "seal-modc: writing $unit"
+	sudo rm -f "$dest"
+	sudo tee "$dest" >/dev/null
+}
+write_unit cloud-init-local.service <<'EOF'
+[Unit]
+Description=Cloud-init local stage
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=sysinit.target NetworkManager.service
+ConditionPathExists=!/etc/cloud/cloud-init.disabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cloud-init init --local
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=cloud-init.target
+EOF
+write_unit cloud-init-main.service <<'EOF'
+[Unit]
+Description=Cloud-init network stage
+After=network-online.target cloud-init-local.service
+Wants=network-online.target
+ConditionPathExists=!/etc/cloud/cloud-init.disabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cloud-init init
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=cloud-init.target
+EOF
+write_unit cloud-config.service <<'EOF'
+[Unit]
+Description=Cloud-init config stage
+After=cloud-init-main.service
+ConditionPathExists=!/etc/cloud/cloud-init.disabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cloud-init modules --mode=config
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=cloud-init.target
+EOF
+write_unit cloud-final.service <<'EOF'
+[Unit]
+Description=Cloud-init final stage
+After=cloud-config.service
+ConditionPathExists=!/etc/cloud/cloud-init.disabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cloud-init modules --mode=final
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=cloud-init.target
+EOF
+write_unit sshd.service <<'EOF'
+[Unit]
+Description=OpenSSH Daemon
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/sshd -D
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=process
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+write_unit lightdm.service <<'EOF'
+[Unit]
+Description=Light Display Manager
+After=systemd-user-sessions.service
+
+[Service]
+ExecStart=/usr/bin/lightdm
+Restart=always
+BusName=org.freedesktop.DisplayManager
+
+[Install]
+WantedBy=graphical.target
+EOF
+write_unit qemu-guest-agent.service <<'EOF'
+[Unit]
+Description=QEMU Guest Agent
+ConditionPathExists=/dev/virtio-ports/org.qemu.guest_agent.0
+
+[Service]
+ExecStart=/usr/bin/qemu-ga
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
+write_unit cloud-init.target <<'EOF'
+[Unit]
+Description=Cloud-init
+Wants=cloud-init-local.service cloud-init-main.service cloud-config.service cloud-final.service
+After=cloud-final.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+for unit in cloud-init-local.service cloud-init-main.service cloud-config.service cloud-final.service cloud-init.target qemu-guest-agent.service sshd.service lightdm.service; do
 	sudo systemctl enable "$unit"
 done
 
@@ -107,7 +225,10 @@ sudo rm -rf /root/.ssh
 sudo cloud-init clean --logs --seed || true
 sudo truncate -s 0 /etc/machine-id
 sudo rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*
-sudo pacman -Scc --noconfirm
+# pacman -Scc reads the confirmation from stdin, which is this script when it
+# is run under bash -s. Remove the package cache directly.
+sudo rm -rf /var/cache/pacman/pkg/* /var/lib/pacman/sync/*
+sudo pacman -Scc --noconfirm </dev/null || true
 sudo journalctl --vacuum-size=1M || true
 # The SSH session is already open. Drop the build login before the disk is published.
 sudo rm -f /etc/sudoers.d/zz-up-vm-test "/home/$BUILD_USER/.ssh/authorized_keys"

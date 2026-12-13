@@ -808,7 +808,19 @@ def build_modc_template(
     if partial.exists():
         partial.unlink()
     print(f"Writing {output}")
-    subprocess.check_call(["qemu-img", "convert", "-c", "-O", "qcow2", str(disk), str(partial)])
+    subprocess.check_call(
+        [
+            "qemu-img",
+            "convert",
+            "-c",
+            "-O",
+            "qcow2",
+            "-o",
+            "compression_type=zstd",
+            str(disk),
+            str(partial),
+        ]
+    )
     partial.replace(output)
     digest = sha256_file(output)
     sums = output.with_name(output.name + ".sha256")
