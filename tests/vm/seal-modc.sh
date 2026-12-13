@@ -24,8 +24,16 @@ fi
 
 echo "SEAL_MODC_BEGIN"
 
-sudo pacman -Sy --needed --noconfirm cloud-init qemu-guest-agent openssh
-sudo systemctl enable cloud-init-local.service cloud-init.service cloud-config.service cloud-final.service qemu-guest-agent.service sshd.service lightdm.service
+sudo pacman -Sy --needed --noconfirm cloud-init cloud-guest-utils qemu-guest-agent openssh
+# cloud-init 26 replaced cloud-init.service with these units. The generator
+# starts cloud-init.target when it finds the NoCloud seed.
+for unit in cloud-init-local.service cloud-init-main.service cloud-init-network.service cloud-config.service cloud-final.service qemu-guest-agent.service sshd.service lightdm.service; do
+	if ! systemctl cat "$unit" >/dev/null 2>&1; then
+		echo "seal-modc: missing unit $unit" >&2
+		exit 1
+	fi
+	sudo systemctl enable "$unit"
+done
 
 # Every account cloud-init creates should get the same desktop.
 sudo mkdir -p /etc/skel
