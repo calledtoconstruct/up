@@ -74,20 +74,16 @@ COSMETIC_PACKAGES="
     archlinux-wallpaper fastfetch
     "
 
-# AUR-only leftovers. Official apps belong in SYSTEM_PACKAGES.
-# Theme wallpapers ship in configs/backgrounds/; do not pull unused AUR sets.
-AUR_PACKAGES="
+# Built and published by calledtoconstruct/up-pkgs. Installed with pacman.
+UP_PACKAGES="
     xautolock
+    localsend
+    cliamp
 "
 
-# Application packages that are AUR-only (installed via yay).
-# Prefer -bin packages so chroot install does not compile toolchains.
-# localsend-bin: prebuilt AUR package (provides localsend); source "localsend"
-# requires fvm/flutter/rustup and routinely fails during setup.
-APPLICATION_PACKAGES="
-    localsend-bin
-    cliamp-bin
-"
+# Nothing in the install comes from the AUR.
+AUR_PACKAGES=""
+APPLICATION_PACKAGES=""
 
 # =============================================================================
 # Global Tracking Variables

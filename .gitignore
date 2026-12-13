@@ -2,5 +2,8 @@
 __pycache__/
 *.py[cod]
 *.qcow2
+dist/
+tests/vm/work/
+tests/vm/work-modc/
 *.OVMF_VARS.fd
 .DS_Store

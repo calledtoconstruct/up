@@ -260,19 +260,14 @@ if [[ "$SSH_SETUP" =~ ^[Yy][Ee][Ss]$ ]]; then
     fi
 fi
 
-update_phase 12 "AUR Packages"
-update_progress 22 "$PROGRESS_TOTAL" "Installing yay for AUR..."
-source "$UP_ROOT/configs/scripts/install-yay.sh"
-install_yay
-
-if [ "$YAY_AVAILABLE" = true ]; then
-  update_progress 23 "$PROGRESS_TOTAL" "Installing application packages..."
-  install_application_packages "$APPLICATION_PACKAGES"
-  update_progress 24 "$PROGRESS_TOTAL" "Installing AUR packages..."
-  install_aur_packages "$AUR_PACKAGES"
+update_phase 12 "Up packages"
+update_progress 22 "$PROGRESS_TOTAL" "Installing Up packages..."
+# shellcheck source=configs/scripts/up-pkgs.sh
+source "$UP_ROOT/configs/scripts/up-pkgs.sh"
+if setup_up_pkgs_repo; then
+  install_system_packages "$UP_PACKAGES"
 else
-  log_info "⚠ yay failed - skipping AUR packages"
-  log_info "  Install manually: git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si"
+  log_warning "up-pkgs repository unavailable — xautolock, localsend, and cliamp were not installed"
 fi
 
 update_progress 25 "$PROGRESS_TOTAL" "Finalizing installation..."

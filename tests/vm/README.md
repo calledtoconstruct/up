@@ -36,6 +36,11 @@ python3 tests/vm/run.py --skip-install --suites appearance,apps
 # Confirm the installed desktop comes up, then power off
 python3 tests/vm/run.py --skip-install --boot-only
 
+# Cloud-init disk for My Own Data Center (UEFI, guest agent, SSH, no tester login).
+# Writes dist/up-<version>-amd64.qcow2 and a .sha256 file. Uses tests/vm/work-modc
+# so it does not replace the suite disk. 15–60+ minutes.
+python3 tests/vm/run.py --modc-template
+
 # Snapshot whatever is on the disk now as the post-OS base
 python3 tests/vm/run.py --skip-install --save-base --boot-only
 

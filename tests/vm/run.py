@@ -14,6 +14,7 @@ Run on the development host (Omarchy/Arch). Never executes bootstrap.sh on the h
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import select
@@ -630,6 +631,12 @@ def parse_args() -> argparse.Namespace:
         help="Do not reset the overlay (keep packages/theme changes)",
     )
     p.add_argument("--dry-run", action="store_true", help="Check host tools and ISO extract only")
+    p.add_argument(
+        "--modc-template",
+        action="store_true",
+        help="After install, seal a cloud-init qcow2 (no tester autologin) and write its sha256",
+    )
+    p.add_argument("--output", type=Path, help="qcow2 path for --modc-template")
     return p.parse_args()
 
 
@@ -736,6 +743,84 @@ def wait_guest_off(qemu: Qemu, report: Report, name: str = "guest_powered_off") 
             qemu.terminate()
 
 
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_modc_template(
+    args: argparse.Namespace,
+    report: Report,
+    report_path: Path,
+    disk: Path,
+    ovmf_code: Path,
+    ovmf_vars: Path,
+    ssh_port: int,
+    key: Path,
+    work: Path,
+    mon: Path,
+    serial_boot: Path,
+) -> int:
+    version = (REPO / "version").read_text(encoding="utf-8").strip()
+    output = (args.output or (REPO / "dist" / f"up-{version}-amd64.qcow2")).resolve()
+    seal = REPO / "tests" / "vm" / "seal-modc.sh"
+    boot_args = qemu_base(
+        ram_mb=args.ram_mb,
+        cpus=args.cpus,
+        disk=disk,
+        ovmf_code=ovmf_code,
+        ovmf_vars=ovmf_vars,
+        ssh_port=ssh_port,
+        repo=REPO,
+        work=work,
+    )
+    print("Booting installed disk to seal the MODC template...")
+    if mon.exists():
+        mon.unlink()
+    qemu = Qemu(boot_args, serial_boot, monitor=mon)
+    try:
+        ssh_ready = wait_ssh(key, ssh_port, BOOT_TIMEOUT)
+        report.add("modc.ssh", ssh_ready, f"port={ssh_port}")
+        if not ssh_ready:
+            qemu.terminate()
+            report.write(report_path)
+            return 1
+        ok, out = ssh_script(key, ssh_port, seal, "tester", timeout=1200)
+        sealed = ok and "SEAL_MODC_OK" in out
+        report.add("modc.seal", sealed, out[-500:])
+        if not sealed:
+            qemu.terminate()
+            report.write(report_path)
+            return 1
+        qemu.powerdown()
+        wait_guest_off(qemu, report, "modc.powered_off")
+    except Exception as exc:
+        report.add("modc.seal", False, str(exc))
+        qemu.terminate()
+        report.write(report_path)
+        return 1
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    partial = output.with_name(output.name + ".partial")
+    if partial.exists():
+        partial.unlink()
+    print(f"Writing {output}")
+    subprocess.check_call(["qemu-img", "convert", "-c", "-O", "qcow2", str(disk), str(partial)])
+    partial.replace(output)
+    digest = sha256_file(output)
+    sums = output.with_name(output.name + ".sha256")
+    sums.write_text(f"{digest}  {output.name}\n", encoding="utf-8")
+    report.add("modc.image", True, f"{output} {digest}")
+    report.result = "pass" if all(c.ok for c in report.checks) else "fail"
+    report.write(report_path)
+    print(f"sha256 {digest}")
+    print(f"image {output} ({output.stat().st_size} bytes)")
+    return 0 if report.result == "pass" else 1
+
+
 def run_smoke_suite(qemu: Qemu, key: Path, port: int, report: Report) -> bool:
     desktop_sh = REPO / "tests" / "vm" / "guest-desktop.sh"
     ssh_ok(key, port, "pkill -u tester -x alacritty || true")
@@ -821,6 +906,8 @@ def run_named_suite(
 
 def main() -> int:
     args = parse_args()
+    if args.modc_template and args.work == DEFAULT_WORK:
+        args.work = REPO / "tests" / "vm" / "work-modc"
     report = Report(CASE_ID)
     work: Path = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -1024,13 +1111,31 @@ def main() -> int:
         except Exception:
             qemu.terminate()
 
-        try:
-            save_installed_base(disk, base_disk, ovmf_vars, ovmf_base)
-            report.add("save_base", True, str(base_disk))
-        except Exception as exc:
-            report.add("save_base", False, str(exc))
-            report.write(report_path)
-            return 1
+        if args.modc_template:
+            report.add("save_base", True, "template seal uses the installed disk")
+        else:
+            try:
+                save_installed_base(disk, base_disk, ovmf_vars, ovmf_base)
+                report.add("save_base", True, str(base_disk))
+            except Exception as exc:
+                report.add("save_base", False, str(exc))
+                report.write(report_path)
+                return 1
+
+    if args.modc_template:
+        return build_modc_template(
+            args,
+            report,
+            report_path,
+            disk,
+            ovmf_code,
+            ovmf_vars,
+            ssh_port,
+            key,
+            work,
+            mon,
+            serial_boot,
+        )
 
     sessions = suites if suites else ["boot"]
     boot_args = qemu_base(

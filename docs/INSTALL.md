@@ -65,7 +65,7 @@ Skip software that needs AVX/SSE4.2 or a modern GPU (some Electron apps with har
      │              │     │ 2. User account creation             │
      │ (runs inside │     │ 3. XLibre repository setup           │
      │  chroot)     │     │ 4. Package installation (categorized)│
-     └──────┬───────┘     │ 5. yay + AUR packages (if available) │
+     └──────┬───────┘     │ 5. up-pkgs packages                  │
             │             │ 6. Configuration deployment          │
             │             │ 7. GRUB bootloader installation      │
             ▼             │ 8. Service enabling                  │
@@ -153,11 +153,10 @@ Packages are installed in order of importance, with different failure handling:
      ├── papirus icons + materia gtk theme
      └── lxappearance + fastfetch
 
-  5. AUR / apps         Requires yay (skipped if yay fails)
-     ├── qalculate-gtk + imv + lazygit
-     ├── localsend-bin (prebuilt AUR; provides `localsend`)
-     ├── cliamp-bin (prebuilt AUR; provides `cliamp`, Music Player)
-     └── extras that are AUR-only
+  5. Up packages        pacman repo up-pkgs (not the AUR)
+     ├── xautolock
+     ├── localsend
+     └── cliamp (Music Player)
 ```
 
 

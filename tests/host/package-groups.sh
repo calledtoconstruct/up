@@ -1,5 +1,5 @@
 #!/bin/bash
-# cliamp is AUR-only; it must not be installed with pacman.
+# Shipped apps come from up-pkgs, not the AUR.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -11,33 +11,36 @@ ok() { printf 'OK  %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fail=1; }
 
 in_list() {
-    local needle="$1"
-    local list="$2"
-    # shellcheck disable=SC2086
-    for p in $list; do
-        [ "$p" = "$needle" ] && return 0
-    done
-    return 1
+	local needle="$1"
+	local list="$2"
+	# shellcheck disable=SC2086
+	for p in $list; do
+		[ "$p" = "$needle" ] && return 0
+	done
+	return 1
 }
 
-if in_list cliamp "$SYSTEM_PACKAGES" || in_list cliamp "$ESSENTIAL_PACKAGES"; then
-    bad "cliamp is in a pacman package list (AUR-only; install via yay)"
-else
-    ok "cliamp is not in pacman lists"
-fi
+for pkg in xautolock localsend cliamp; do
+	if in_list "$pkg" "$UP_PACKAGES"; then
+		ok "$pkg is an up-pkgs package"
+	else
+		bad "$pkg missing from UP_PACKAGES"
+	fi
+	if in_list "$pkg" "$AUR_PACKAGES" || in_list "$pkg" "$APPLICATION_PACKAGES" || in_list "${pkg}-bin" "$APPLICATION_PACKAGES"; then
+		bad "$pkg is still installed from the AUR"
+	else
+		ok "$pkg is not an AUR package"
+	fi
+done
 
-if in_list cliamp-bin "$APPLICATION_PACKAGES" || in_list cliamp-bin "$AUR_PACKAGES"; then
-    ok "cliamp-bin is in an AUR/application list"
+if [ -n "${AUR_PACKAGES//[[:space:]]/}" ] || [ -n "${APPLICATION_PACKAGES//[[:space:]]/}" ]; then
+	bad "AUR package lists are not empty"
 else
-    bad "cliamp-bin missing from APPLICATION_PACKAGES / AUR_PACKAGES"
-fi
-
-if in_list cliamp "$APPLICATION_PACKAGES" || in_list cliamp "$AUR_PACKAGES"; then
-    ok "source cliamp is an allowed AUR fallback"
+	ok "install does not list AUR packages"
 fi
 
 if [ "$fail" -ne 0 ]; then
-    echo "package-groups: FAIL"
-    exit 1
+	echo "package-groups: FAIL"
+	exit 1
 fi
 echo "package-groups: OK"

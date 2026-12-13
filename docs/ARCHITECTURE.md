@@ -77,7 +77,7 @@ Packages are categorized by criticality with different failure handling:
 2. **SYSTEM**: Logged failures, installation continues
 3. **SHELL TOOLS**: Affects `.zshrc` generation
 4. **COSMETIC**: Visual enhancements, optional
-5. **AUR**: Requires yay, skipped if yay fails
+5. **Up packages**: xautolock, localsend, and cliamp from the up-pkgs pacman repo
 
 #### Installation Strategy
 
