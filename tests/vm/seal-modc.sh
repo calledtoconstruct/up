@@ -32,20 +32,42 @@ if [ -f /var/lib/pacman/db.lck ]; then
 	fi
 fi
 
-sudo pacman -Sy --needed --noconfirm cloud-init cloud-guest-utils qemu-guest-agent openssh
-# Arch's cloud-init 26 package ships empty unit files, which systemd treats as
-# masked. Write the four boot stages when a unit file is empty.
+# A killed pacman leaves the local database in place and the files at size 0.
+# --needed then skips them, and the published disk cannot boot cloud-init.
+CLOUD_PKGS=(cloud-init cloud-guest-utils qemu-guest-agent openssh accountsservice)
+sudo pacman -Sy --needed --noconfirm "${CLOUD_PKGS[@]}" </dev/null
+sync
+payload_ok() {
+	local desc
+	[ -s /usr/bin/cloud-init ] && [ -s /usr/bin/qemu-ga ] && [ -s /usr/bin/nc ] || return 1
+	desc=$(echo /var/lib/pacman/local/cloud-init-*/desc)
+	[ -s "$desc" ] || return 1
+	python3 -c 'import cloudinit.cmd.main, os; raise SystemExit(0 if os.path.getsize(cloudinit.cmd.main.__file__) > 0 else 1)'
+}
+if ! payload_ok; then
+	echo "seal-modc: cloud-init payload is empty, reinstalling"
+	sudo pacman -S --noconfirm --overwrite '*' "${CLOUD_PKGS[@]}" libyaml </dev/null
+	sync
+fi
+payload_ok || {
+	echo "seal-modc: cloud-init payload is still empty" >&2
+	exit 1
+}
+# Arch's cloud-init 26 units talk to one process over sockets and order
+# cloud-final after multi-user.target. That cycle drops NetworkManager, so the
+# guest never gets an address. Always install one-shot stages instead.
 write_unit() {
 	local unit="$1"
+	local force="${2:-}"
 	local dest="/usr/lib/systemd/system/$unit"
-	if [ -s "$dest" ] && [ ! -L "$dest" ]; then
+	if [ -z "$force" ] && [ -s "$dest" ] && [ ! -L "$dest" ]; then
 		return 0
 	fi
 	echo "seal-modc: writing $unit"
 	sudo rm -f "$dest"
 	sudo tee "$dest" >/dev/null
 }
-write_unit cloud-init-local.service <<'EOF'
+write_unit cloud-init-local.service force <<'EOF'
 [Unit]
 Description=Cloud-init local stage
 DefaultDependencies=no
@@ -62,7 +84,7 @@ TimeoutStartSec=infinity
 [Install]
 WantedBy=cloud-init.target
 EOF
-write_unit cloud-init-main.service <<'EOF'
+write_unit cloud-init-main.service force <<'EOF'
 [Unit]
 Description=Cloud-init network stage
 After=network-online.target cloud-init-local.service
@@ -78,7 +100,7 @@ TimeoutStartSec=infinity
 [Install]
 WantedBy=cloud-init.target
 EOF
-write_unit cloud-config.service <<'EOF'
+write_unit cloud-config.service force <<'EOF'
 [Unit]
 Description=Cloud-init config stage
 After=cloud-init-main.service
@@ -93,7 +115,7 @@ TimeoutStartSec=infinity
 [Install]
 WantedBy=cloud-init.target
 EOF
-write_unit cloud-final.service <<'EOF'
+write_unit cloud-final.service force <<'EOF'
 [Unit]
 Description=Cloud-init final stage
 After=cloud-config.service
@@ -135,19 +157,23 @@ BusName=org.freedesktop.DisplayManager
 [Install]
 WantedBy=graphical.target
 EOF
-write_unit qemu-guest-agent.service <<'EOF'
+# The vendor unit binds to the virtio port and ships no [Install] section,
+# so systemctl enable fails and the connector's first-boot enable fails with it.
+write_unit qemu-guest-agent.service force <<'EOF'
 [Unit]
 Description=QEMU Guest Agent
-ConditionPathExists=/dev/virtio-ports/org.qemu.guest_agent.0
+BindTo=dev-virtio\x2dports-org.qemu.guest_agent.0.device
+After=dev-virtio\x2dports-org.qemu.guest_agent.0.device
 
 [Service]
-ExecStart=/usr/bin/qemu-ga
+ExecStart=-/usr/bin/qemu-ga
 Restart=always
+RestartSec=0
 
 [Install]
 WantedBy=multi-user.target
 EOF
-write_unit cloud-init.target <<'EOF'
+write_unit cloud-init.target force <<'EOF'
 [Unit]
 Description=Cloud-init
 Wants=cloud-init-local.service cloud-init-main.service cloud-config.service cloud-final.service
@@ -157,6 +183,9 @@ After=cloud-final.service
 WantedBy=multi-user.target
 EOF
 sudo systemctl daemon-reload
+# The vendor network stage is the socket shim. Do not run it beside the one-shot stages.
+sudo systemctl disable cloud-init-network.service 2>/dev/null || true
+sudo rm -f /etc/systemd/system/cloud-init.target.wants/cloud-init-network.service
 for unit in cloud-init-local.service cloud-init-main.service cloud-config.service cloud-final.service cloud-init.target qemu-guest-agent.service sshd.service lightdm.service; do
 	sudo systemctl enable "$unit"
 done
@@ -193,10 +222,27 @@ sudo tee /etc/cloud/cloud.cfg.d/91-up-account.cfg >/dev/null <<'EOF'
 runcmd:
   - /usr/local/lib/up/modc-account.sh
 EOF
+# A MODC seed brings its own runcmd, which replaces the one above. This unit
+# still runs after the account exists and before the login screen.
+sudo tee /etc/systemd/system/up-modc-account.service >/dev/null <<'EOF'
+[Unit]
+Description=Apply Up groups to catalog accounts
+After=cloud-final.service
+Before=lightdm.service
+ConditionPathExists=/usr/local/lib/up/modc-account.sh
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/up/modc-account.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl enable up-modc-account.service
 sudo tee /etc/systemd/system/lightdm.service.d/wait-cloud-init.conf >/dev/null <<'EOF'
 [Unit]
 After=cloud-final.service
-Wants=cloud-final.service
 EOF
 
 # The build account is logged in for this SSH session, so delete it on the next boot.
@@ -222,6 +268,29 @@ sudo rm -f /etc/lightdm/lightdm.conf.d/60-up-vm-autologin.conf
 sudo rm -f /etc/ssh/sshd_config.d/50-up-vm-test.conf
 sudo rm -rf /root/.ssh
 
+# A new VM has empty firmware settings, so it only boots EFI/BOOT/BOOTX64.EFI.
+# The kernel is on that EFI partition, mounted at /boot, not on the root volume.
+if [ -f /boot/EFI/GRUB/grubx64.efi ]; then
+	sudo mkdir -p /boot/EFI/BOOT
+	sudo cp -f /boot/EFI/GRUB/grubx64.efi /boot/EFI/BOOT/BOOTX64.EFI
+fi
+boot_uuid=$(findmnt -no UUID /boot 2>/dev/null || true)
+if [ -n "$boot_uuid" ] && [ -f /boot/grub/grub.cfg ] && ! grep -q "fs-uuid --set=root ${boot_uuid}" /boot/grub/grub.cfg; then
+	sudo sed -i "s|^\\([[:space:]]*linux[[:space:]]\\)|search --no-floppy --fs-uuid --set=root ${boot_uuid}\\n\\1|" /boot/grub/grub.cfg
+fi
+if [ ! -s /boot/EFI/BOOT/BOOTX64.EFI ]; then
+	echo "seal-modc: no EFI fallback boot file" >&2
+	exit 1
+fi
+if [ -z "$boot_uuid" ] || ! grep -q "fs-uuid --set=root ${boot_uuid}" /boot/grub/grub.cfg; then
+	echo "seal-modc: grub will not load the kernel from the EFI partition" >&2
+	exit 1
+fi
+payload_ok || {
+	echo "seal-modc: cloud-init payload is empty after seal" >&2
+	exit 1
+}
+
 sudo cloud-init clean --logs --seed || true
 sudo truncate -s 0 /etc/machine-id
 sudo rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*
@@ -232,5 +301,9 @@ sudo pacman -Scc --noconfirm </dev/null || true
 sudo journalctl --vacuum-size=1M || true
 # The SSH session is already open. Drop the build login before the disk is published.
 sudo rm -f /etc/sudoers.d/zz-up-vm-test "/home/$BUILD_USER/.ssh/authorized_keys"
+# Deleted package files stay allocated until the guest discards them. The seal
+# boot opens the disk with discard=unmap so this keeps the published image
+# under GitHub's 2 GiB release limit.
+sudo fstrim -av || true
 sync
 echo "SEAL_MODC_OK"

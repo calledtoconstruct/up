@@ -777,6 +777,11 @@ def build_modc_template(
         repo=REPO,
         work=work,
     )
+    # fstrim in the seal only returns the package cache when the disk honors discard.
+    drive = f"file={disk},if=virtio,format=qcow2"
+    for index, arg in enumerate(boot_args):
+        if arg == drive:
+            boot_args[index] = drive + ",discard=unmap"
     print("Booting installed disk to seal the MODC template...")
     if mon.exists():
         mon.unlink()
@@ -792,14 +797,18 @@ def build_modc_template(
         sealed = ok and "SEAL_MODC_OK" in out
         report.add("modc.seal", sealed, out[-500:])
         if not sealed:
-            qemu.terminate()
+            # A hard kill here drops pacman's writes and the next --needed skips
+            # the empty files. Shut the guest down so the disk stays consistent.
+            qemu.powerdown()
+            wait_guest_off(qemu, report, "modc.seal_poweroff")
             report.write(report_path)
             return 1
         qemu.powerdown()
         wait_guest_off(qemu, report, "modc.powered_off")
     except Exception as exc:
         report.add("modc.seal", False, str(exc))
-        qemu.terminate()
+        qemu.powerdown()
+        wait_guest_off(qemu, report, "modc.seal_poweroff")
         report.write(report_path)
         return 1
 
@@ -822,6 +831,14 @@ def build_modc_template(
         ]
     )
     partial.replace(output)
+    # GitHub release assets must stay under 2 GiB. A missing fstrim leaves the
+    # package cache allocated and the compressed disk over that limit.
+    if output.stat().st_size >= 2 * 1024 * 1024 * 1024:
+        report.add("modc.image", False, f"{output} is {output.stat().st_size} bytes")
+        report.result = "fail"
+        report.write(report_path)
+        print(f"image {output} ({output.stat().st_size} bytes) exceeds 2 GiB")
+        return 1
     digest = sha256_file(output)
     sums = output.with_name(output.name + ".sha256")
     sums.write_text(f"{digest}  {output.name}\n", encoding="utf-8")
