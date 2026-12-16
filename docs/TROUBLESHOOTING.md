@@ -131,7 +131,7 @@ up-desktop-request --wait reapply
 ### Polybar colors do not change when switching themes
 
 **Cause:**
-1. `launch.sh` left its lock open inside the bar process, so the next theme change could not replace it. UpQuick does not read `config.ini` colors; that file is what a polybar rollback uses.
+1. `launch.sh` left its lock open inside the bar process, so the next theme change could not replace it. UpQuick reads `~/.config/upquick/theme.json`. `config.ini` is what a polybar rollback uses.
 2. Super+Ctrl+R is i3 `restart`. i3 does not run plain `exec` lines on restart, so the bar only redraws and keeps the colors it parsed at login.
 
 **Fix:** Update Up (`exec_always` re-runs `launch.sh` on reload and restart; the bar does not inherit the lock). Verify colors were written:

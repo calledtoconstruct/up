@@ -250,6 +250,48 @@ EOF
     echo "→ Applied theme to i3"
 }
 
+# UpQuick reads this file at start. Polybar config.ini stays for rollback.
+# Colors that are not #RRGGBB keep UpQuick's built-in default for that field.
+write_upquick_theme() {
+    local bg="$1" fg="$2" accent="$3" urgent="$4" font_name="$5"
+    upquick_hex() {
+        case "$1" in
+            '#'[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f])
+                printf '%s' "$1"
+                ;;
+            *)
+                printf '%s' "$2"
+                ;;
+        esac
+    }
+    bg=$(upquick_hex "$bg" "#1e1e2e")
+    fg=$(upquick_hex "$fg" "#cdd6f4")
+    accent=$(upquick_hex "$accent" "#89b4fa")
+    urgent=$(upquick_hex "$urgent" "#f38ba8")
+    if [ -z "$font_name" ] || [ "${#font_name}" -gt 128 ] \
+        || ! printf '%s' "$font_name" | grep -Eq '^[A-Za-z0-9 ._-]{1,128}$'; then
+        font_name="DejaVu Sans Mono"
+    fi
+    local dir="${XDG_CONFIG_HOME:-$HOME/.config}/upquick"
+    mkdir -p "$dir"
+    local tmp
+    tmp=$(mktemp "$dir/theme.json.XXXXXX")
+    cat >"$tmp" <<EOF
+{
+  "background": "$bg",
+  "foreground": "$fg",
+  "accent": "$accent",
+  "urgent": "$urgent",
+  "fontFamily": "$font_name",
+  "iconFontFamily": "Symbols Nerd Font",
+  "fontSize": 13
+}
+EOF
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$dir/theme.json"
+    echo "→ Applied theme to UpQuick (bg=$bg fg=$fg)"
+}
+
 # Apply theme colors/font into polybar config.ini (does not start polybar).
 # Process refresh is restart_polybar_once() after i3 reload.
 apply_polybar() {
@@ -278,6 +320,7 @@ apply_polybar() {
 
     if [ ! -f "$config_file" ]; then
         echo "→ Warning: polybar config missing at $config_file" >&2
+        write_upquick_theme "$bg" "$fg" "$accent" "$urgent" "$font_name"
         return 0
     fi
 
@@ -347,6 +390,7 @@ apply_polybar() {
         chmod +x "$HOME/.config/polybar/launch.sh" 2>/dev/null || true
     fi
 
+    write_upquick_theme "$bg" "$fg" "$accent" "$urgent" "$font_name"
     echo "→ Applied theme to polybar config (bg=$bg fg=$fg)"
 }
 
@@ -1772,6 +1816,7 @@ own_written_home_files() {
     local p
     for p in \
         "$HOME/.config/polybar" \
+        "${XDG_CONFIG_HOME:-$HOME/.config}/upquick" \
         "$HOME/.config/i3/theme.conf" \
         "$HOME/.config/i3/config" \
         "$HOME/.config/up" \
@@ -1793,6 +1838,9 @@ own_written_home_files() {
     fi
     if [ -f "$HOME/.config/polybar/launch.sh" ]; then
         chmod 755 "$HOME/.config/polybar/launch.sh" 2>/dev/null || true
+    fi
+    if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/upquick/theme.json" ]; then
+        chmod 644 "${XDG_CONFIG_HOME:-$HOME/.config}/upquick/theme.json" 2>/dev/null || true
     fi
 }
 
