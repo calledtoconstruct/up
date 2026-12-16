@@ -13,7 +13,7 @@
 [variables]
 mod = "Mod4"
 term = "alacritty"
-menu = "rofi -show drun"
+menu = "/usr/local/share/up/configs/scripts/system-menu.sh --page apps"
 browser = "firefox"
 
 # ============================================================================
@@ -107,7 +107,7 @@ browser = "firefox"
 # Application Launcher
 # ============================================================================
 [launcher]
-"Super+Alt+Space" = { desc = "Application launcher", command = "$menu" }
+"Super+Alt+Space" = { desc = "Open the menu on Apps", command = "$menu" }
 
 # ============================================================================
 # User Applications (Super+Shift)

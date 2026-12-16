@@ -19,7 +19,7 @@ Up Linux is an opinionated Arch Linux distribution for older hardware and a smal
 
 ```
 Go
-├── Apps          Super+Alt+Space launcher
+├── Apps          applications; Super+Alt+Space opens here
 ├── Learn         Keybindings, quick start, help
 ├── Capture       Screenshot, record, color picker
 ├── Style         Theme, background, font
