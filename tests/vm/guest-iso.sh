@@ -38,9 +38,15 @@ fi
 
 rm -rf /root/up
 mkdir -p /root/up
-# The 9p tree includes tests/vm/work/*.qcow2 (multi-GB). Copying that onto
-# the live ISO tmpfs OOMs a 4G guest. Only the installer sources are needed.
-tar -C /upsrc --exclude='tests/vm/work' --exclude='.git' --exclude='*.qcow2' \
+# The 9p tree includes VM disks and dist images (multi-GB). Copying those
+# onto the live ISO tmpfs OOMs a 4G guest. Only the installer sources are needed.
+tar -C /upsrc \
+    --exclude='tests/vm/work' \
+    --exclude='tests/vm/work-modc' \
+    --exclude='dist' \
+    --exclude='.git' \
+    --exclude='*.qcow2' \
+    --exclude='*.iso' \
     -cf - . | tar -C /root/up -xf -
 chmod +x /root/up/install-unattended.sh /root/up/bootstrap.sh /root/up/setup.sh
 
