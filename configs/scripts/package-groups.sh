@@ -52,6 +52,7 @@ SYSTEM_PACKAGES="
     less which unzip zip man-db usbutils pciutils \
     xsettingsd inotify-tools \
     power-profiles-daemon \
+    python \
     ffmpeg \
     ufw \
     gpick \

@@ -427,6 +427,14 @@ fi
 
 [ -n "$NVIDIA_PKGS" ] && deploy_system "$CONFIG_DIR/X11/xorg.conf.d/20-nvidia.conf" "/etc/X11/xorg.conf.d/20-nvidia.conf"
 
+# Default plugins come from the plugin repository. No sidecar there means
+# that plugin is not installed.
+if [ -f "$UP_ROOT/configs/scripts/install-default-plugins.sh" ]; then
+  chmod +x "$UP_ROOT/configs/scripts/install-default-plugins.sh"
+  "$UP_ROOT/configs/scripts/install-default-plugins.sh" "$USERNAME" \
+    || log_warning "Default plugins were not installed from the plugin repository"
+fi
+
 chown -R "$USERNAME:$USERNAME" "/home/$USERNAME"
 chmod 755 "/home/$USERNAME"
 
