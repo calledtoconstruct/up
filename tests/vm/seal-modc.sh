@@ -301,10 +301,14 @@ sudo pacman -Scc --noconfirm </dev/null || true
 sudo journalctl --vacuum-size=1M || true
 # Deleted package files stay allocated until the guest discards them. The seal
 # boot opens the disk with discard=unmap so this keeps the published image
-# under GitHub's 2 GiB release limit. Do this before dropping sudoers: that
-# file is what lets this session run fstrim, and a failed trim must fail the seal.
+# under GitHub's 2 GiB release limit. sync first: fstrim only sees frees that
+# have reached the block bitmap, and the package-cache delete is still in the
+# journal until then. Do this before dropping sudoers. A failed trim must fail
+# the seal.
+sync
 sudo fstrim -av
 sync
+sudo fstrim -av
 # The SSH session is already open. Drop the build login before the disk is published.
 sudo rm -f /etc/sudoers.d/zz-up-vm-test "/home/$BUILD_USER/.ssh/authorized_keys"
 echo "SEAL_MODC_OK"

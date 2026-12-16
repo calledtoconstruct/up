@@ -816,6 +816,10 @@ def build_modc_template(
     partial = output.with_name(output.name + ".partial")
     if partial.exists():
         partial.unlink()
+    # fstrim leaves freed package-cache clusters allocated. Drop those before
+    # compressing, or the zstd image stays over GitHub's 2 GiB asset limit.
+    punch = REPO / "tests" / "vm" / "punch-free.py"
+    subprocess.check_call([sys.executable, str(punch), str(disk)])
     print(f"Writing {output}")
     subprocess.check_call(
         [
