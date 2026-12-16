@@ -61,16 +61,16 @@ LightDM must not wait for DHCP. `NetworkManager-wait-online.service` and `system
 
 ## First boot / runtime
 
-### Polybar missing entirely after update
+### Bar missing entirely after update
 
-**Cause:** Bar was only started by `desktop-agent`. If the agent fails to take its lock (stale peer) or exits early, nothing launched polybar. `exec_always` for the bar was removed during the queue work.
+**Cause:** The bar was only started by `desktop-agent`. If the agent fails to take its lock (stale peer) or exits early, nothing launched it. `exec_always` for the bar was removed during the queue work.
 
-**Fix (in tree):** i3 runs `exec_always …/polybar/launch.sh` again as a safety net; agent + launch.sh share a flock. After `up-update`:
+**Fix (in tree):** i3 runs `exec_always …/polybar/launch.sh` again as a safety net; agent + launch.sh share a flock. That script starts UpQuick. After `up-update`:
 
 ```bash
 # Immediate recovery
 ~/.config/polybar/launch.sh
-pgrep -a polybar
+pgrep -a upquick
 tail -30 "${XDG_RUNTIME_DIR:-/tmp}/polybar-$(id -u).log"
 tail -30 ~/.local/state/up/desktop/agent.log
 ```
@@ -106,16 +106,17 @@ ls -la ~/.config/polybar/
 
 Updated `up-update` chowns the polybar tree after refresh so this should not recur.
 
-### Two polybars / double top bar after theme or font change
+### Two bars / double top bar after theme or font change
 
-**Cause:** Concurrent theme apply, config watcher, and i3 startup all restarted polybar.
+**Cause:** Concurrent theme apply, config watcher, and i3 startup all restarted the bar.
 
 **Fix:** Desktop apply agent serializes work; `launch.sh` uses flock. After update, log out/in. Emergency:
 
 ```bash
+pkill -x upquick
 pkill -x polybar
 ~/.config/polybar/launch.sh
-pgrep -a polybar   # one process
+pgrep -a upquick   # one process
 ```
 
 ### Desktop agent not applying theme / bar stuck
@@ -130,7 +131,7 @@ up-desktop-request --wait reapply
 ### Polybar colors do not change when switching themes
 
 **Cause:**
-1. `launch.sh` left its lock open inside polybar, so the next theme change could not replace the process.
+1. `launch.sh` left its lock open inside the bar process, so the next theme change could not replace it. UpQuick does not read `config.ini` colors; that file is what a polybar rollback uses.
 2. Super+Ctrl+R is i3 `restart`. i3 does not run plain `exec` lines on restart, so the bar only redraws and keeps the colors it parsed at login.
 
 **Fix:** Update Up (`exec_always` re-runs `launch.sh` on reload and restart; the bar does not inherit the lock). Verify colors were written:
@@ -152,10 +153,10 @@ up-switch-theme --reapply
 up-refresh-config polybar/config.ini   # or copy from /usr/local/share/up/configs/polybar/
 up-switch-theme --reapply
 # or:
-pkill -x polybar; ~/.config/polybar/launch.sh
+~/.config/polybar/launch.sh
 ```
 
-Confirm: `pgrep -a polybar` and that the left side of the bar shows `1` (and other used workspaces).
+Confirm: `pgrep -a upquick` and that the left side of the bar shows `1` (and other used workspaces).
 
 ### Theme picker opens automatically after login (or loops after picking)
 
@@ -258,13 +259,14 @@ write_i3_keybindings_file ~/.config/i3/keybindings.conf
 i3-msg reload
 ```
 
-### No polybar
+### No bar
 
 ```bash
 ~/.config/polybar/launch.sh
-# or
-killall polybar; polybar -c ~/.config/polybar/config.ini main &
+pgrep -a upquick
 ```
+
+Rollback to polybar is the `upquick` line at the bottom of that script. Do not start `polybar` beside UpQuick.
 
 ### `up-quickstart` / `up-help` missing
 

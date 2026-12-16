@@ -20,7 +20,7 @@ in_list() {
 	return 1
 }
 
-for pkg in xautolock localsend cliamp; do
+for pkg in xautolock localsend cliamp upquick; do
 	if in_list "$pkg" "$UP_PACKAGES"; then
 		ok "$pkg is an up-pkgs package"
 	else
@@ -32,6 +32,12 @@ for pkg in xautolock localsend cliamp; do
 		ok "$pkg is not an AUR package"
 	fi
 done
+
+if in_list polybar "$ESSENTIAL_PACKAGES"; then
+	ok "polybar stays installed for rollback"
+else
+	bad "polybar missing from ESSENTIAL_PACKAGES"
+fi
 
 if [ -n "${AUR_PACKAGES//[[:space:]]/}" ] || [ -n "${APPLICATION_PACKAGES//[[:space:]]/}" ]; then
 	bad "AUR package lists are not empty"

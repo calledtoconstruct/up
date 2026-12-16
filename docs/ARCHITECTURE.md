@@ -19,7 +19,7 @@ These steps must succeed (no silent `|| true`):
 - Mount of root (and EFI/boot as applicable)
 - GRUB install + `grub-mkconfig` producing `/boot/grub/grub.cfg`
 - Generation of `~/.config/i3/keybindings.conf` (via `write_i3_keybindings_file`)
-- Polybar launched through `~/.config/polybar/launch.sh`
+- UpQuick started by `~/.config/polybar/launch.sh` (that script still owns the polybar lock and the theme defer stamp)
 
 ### Partition device naming
 
@@ -148,7 +148,7 @@ ready_sound = false
 - **Preferred:** scripts enqueue directly (`theme` / `reapply` / `refresh`) — no need to wait for a watcher
 - **config-watcher** still runs: only bridges *external* edits of `~/.config/up/config` into `sync` (no login-time heal sync)
 - `desktop-agent` drains the serial queue (compositor → theme files → i3 → polybar → picom)
-- Session start does early file-only sync (theme rewrite only when `~/.config/up/config` changed); i3 `exec_always` starts polybar; the agent starts the bar only if it is missing
+- Session start does early file-only sync (theme rewrite only when `~/.config/up/config` changed); i3 `exec_always` runs `configs/polybar/launch.sh`, which starts UpQuick; the agent starts the bar only if it is missing
 
 **Loop prevention (watcher ↔ agent):**
 - Agent sets `watch-suppress` while it may rewrite `~/.config/up/config` (fade/theme materialization)

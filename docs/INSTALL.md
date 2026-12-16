@@ -115,8 +115,8 @@ sudo up-update             # supported system/config update path
 | Terminal opens | `Super + Return` |
 | App launcher | `Super + Alt + Space` |
 | System menu | `Super + Space` |
-| Polybar visible | Top of screen |
-| Network | Polybar / Super+Ctrl+W |
+| UpQuick bar visible | Top of screen |
+| Network | Super+Ctrl+W |
 
 If any of these fail, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
@@ -156,7 +156,8 @@ Packages are installed in order of importance, with different failure handling:
   5. Up packages        pacman repo up-pkgs (not the AUR)
      ├── xautolock
      ├── localsend
-     └── cliamp (Music Player)
+     ├── cliamp (Music Player)
+     └── upquick (session bar; polybar stays installed for rollback)
 ```
 
 
@@ -352,7 +353,7 @@ Up prefers **XLibre** (`xlibre-xserver`) from `[xlibre-stable]` (`https://packag
 |-------|----------|
 | Theme not applying | `Super + Ctrl + R` to restart i3 |
 | No keybindings | Ensure `~/.config/i3/keybindings.conf` exists; re-run `sudo up-update` or generate via setup |
-| No polybar | `~/.config/polybar/launch.sh` |
+| No bar | `~/.config/polybar/launch.sh` starts UpQuick. polybar remains installed. |
 | No audio | Check `pavucontrol`, ensure PipeWire is running |
 | yay installation failed | Install manually: `git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si` |
 | Network issues | `sudo systemctl restart NetworkManager` |

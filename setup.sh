@@ -267,7 +267,7 @@ source "$UP_ROOT/configs/scripts/up-pkgs.sh"
 if setup_up_pkgs_repo; then
   install_system_packages "$UP_PACKAGES"
 else
-  log_warning "up-pkgs repository unavailable — xautolock, localsend, and cliamp were not installed"
+  log_warning "up-pkgs repository unavailable — xautolock, localsend, cliamp, and upquick were not installed"
 fi
 
 update_progress 25 "$PROGRESS_TOTAL" "Finalizing installation..."

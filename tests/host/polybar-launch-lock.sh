@@ -1,11 +1,13 @@
 #!/bin/bash
-# launch.sh must not leave its flock open in the polybar process.
+# launch.sh must not leave its flock open in the bar process.
 # A leaked fd blocks the next theme restart, so the bar keeps old colors.
+# The session bar is the upquick stub. The leftover lock holder stays named
+# polybar, which is the process launch.sh stops when the lock is busy.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp=$(mktemp -d)
-trap 'pkill -u "$(id -u)" -x polybar >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+trap 'pkill -u "$(id -u)" -x polybar >/dev/null 2>&1 || true; pkill -u "$(id -u)" -x upquick >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
 
 export HOME="$tmp/home"
 export XDG_RUNTIME_DIR="$tmp/run"
@@ -46,7 +48,8 @@ else
 fi
 hold
 EOF
-chmod +x "$tmp/bin/polybar"
+cp "$tmp/bin/polybar" "$tmp/bin/upquick"
+chmod +x "$tmp/bin/polybar" "$tmp/bin/upquick"
 export PATH="$tmp/bin:${PATH}"
 export POLYBAR_TEST_LOCK="$LOCK"
 export POLYBAR_TEST_RECORD="$RECORD"
@@ -59,7 +62,7 @@ bad() { printf 'FAIL %s\n' "$1"; fail=1; }
 # i3 restart/reload does not re-run plain exec. The bar would redraw and
 # keep the colors it parsed at login.
 if grep -q 'exec_always --no-startup-id .*/polybar/launch.sh' "$ROOT/configs/i3/config"; then
-    ok "i3 restarts polybar on reload and restart"
+    ok "i3 restarts the bar on reload and restart"
 else
     bad "i3 config does not exec_always polybar/launch.sh"
 fi
@@ -95,13 +98,13 @@ else
 fi
 
 if grep -q '^closed ' "$RECORD" 2>/dev/null; then
-    ok "polybar did not inherit the lock fd"
+    ok "bar did not inherit the lock fd"
 else
-    bad "polybar inherited the lock fd ($(tr '\n' ' ' <"$RECORD" 2>/dev/null || echo missing))"
+    bad "bar inherited the lock fd ($(tr '\n' ' ' <"$RECORD" 2>/dev/null || echo missing))"
 fi
 
 if flock -n "$LOCK" -c true 2>/dev/null; then
-    ok "launch lock is free while polybar is running"
+    ok "launch lock is free while the bar is running"
 else
     bad "launch lock still held by the running bar"
 fi
@@ -127,6 +130,7 @@ fi
 : >"$RECORD"
 rm -f "$XDG_RUNTIME_DIR/polybar-launch-defer-${UID_NUM}"
 pkill -u "$UID_NUM" -x polybar >/dev/null 2>&1 || true
+pkill -u "$UID_NUM" -x upquick >/dev/null 2>&1 || true
 sleep 0.2
 
 "$tmp/bin/polybar" --hold-lock &

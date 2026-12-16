@@ -79,6 +79,7 @@ UP_PACKAGES="
     xautolock
     localsend
     cliamp
+    upquick
 "
 
 # Nothing in the install comes from the AUR.

@@ -49,6 +49,15 @@ launch_polybar_direct() {
     fi
 }
 
+# UpQuick is the session bar. A leftover polybar still counts, so a rollback
+# does not start a second bar on top of it.
+bar_present() {
+    local uid="${UID:-$(id -u)}"
+    pgrep -u "$uid" -x upquick >/dev/null 2>&1 && return 0
+    pgrep -u "$uid" -x polybar >/dev/null 2>&1 && return 0
+    return 1
+}
+
 # Single instance via flock on FD 8 for process lifetime
 exec 8>"$LOCK"
 if ! flock -n 8; then
@@ -59,8 +68,8 @@ if ! flock -n 8; then
     fi
     if [ -n "$other_pid" ] && kill -0 "$other_pid" 2>/dev/null; then
         log "another agent running pid=$other_pid; ensuring polybar then exiting"
-        if ! pgrep -u "${UID:-$(id -u)}" -x polybar >/dev/null 2>&1; then
-            log "peer agent alive but polybar missing — launching bar"
+        if ! bar_present; then
+            log "peer agent alive but bar missing — launching bar"
             launch_polybar_direct
         fi
         exit 0
@@ -139,10 +148,10 @@ restart_polybar() {
     # FORCE so a theme-reload defer stamp cannot swallow this restart.
     UP_POLYBAR_QUICK=1 UP_POLYBAR_FORCE=1 \
         DISPLAY="${DISPLAY:-:0}" "$launcher" >>"$LOG" 2>&1 || log "polybar launcher exit=$?"
-    if pgrep -u "${UID:-$(id -u)}" -x polybar >/dev/null 2>&1; then
-        log "polybar is running"
+    if bar_present; then
+        log "bar is running"
     else
-        log "WARNING: polybar still not running after launch"
+        log "WARNING: bar still not running after launch"
     fi
 }
 
@@ -532,11 +541,11 @@ startup_once() {
     fi
     wait_for_i3_ipc || true
     sleep 0.4
-    if pgrep -u "${UID:-$(id -u)}" -x polybar >/dev/null 2>&1; then
-        log "startup: polybar already running; skip"
+    if bar_present; then
+        log "startup: bar already running; skip"
         return 0
     fi
-    log "startup: polybar missing; launching"
+    log "startup: bar missing; launching"
     restart_polybar || true
 }
 

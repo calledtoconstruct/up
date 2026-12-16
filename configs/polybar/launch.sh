@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Polybar launch script — exactly one "main" bar.
-# Always uses a user-owned config under ~/.config/polybar/ (never a
-# root-only packaged path the session user cannot read).
+# Starts one UpQuick bar. The lock file and the theme defer stamp keep the
+# polybar names so i3 reload and theme apply still serialize a single start.
+# Rollback is the upquick exec at the bottom of this script.
 
 set -u
 
@@ -101,25 +101,38 @@ mkdir -p "$(dirname "$LOCK")" 2>/dev/null || true
 
 exec 9>"$LOCK"
 # A live launcher holds this only for the length of the script. If it is
-# still busy after a couple of seconds, a previous polybar inherited fd 9
+# still busy after a couple of seconds, a previous bar inherited fd 9
 # and will keep the lock (and the old colors) until it exits.
-if ! flock -w 2 9; then
-    log_msg "lock busy; stopping polybar that may still hold it"
+bar_running() {
+    pgrep -u "$UID_NUM" -x upquick >/dev/null 2>&1 && return 0
+    pgrep -u "$UID_NUM" -x polybar >/dev/null 2>&1 && return 0
+    return 1
+}
+
+stop_bars() {
+    pkill -u "$UID_NUM" -x upquick 2>/dev/null || true
     pkill -u "$UID_NUM" -x polybar 2>/dev/null || true
-    _i=0
-    while [ "$_i" -lt 15 ]; do
-        pgrep -u "$UID_NUM" -x polybar >/dev/null 2>&1 || break
-        _i=$((_i + 1))
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        bar_running || return 0
+        pkill -u "$UID_NUM" -x upquick 2>/dev/null || true
+        pkill -u "$UID_NUM" -x polybar 2>/dev/null || true
         sleep 0.1
     done
-    unset _i
+    pkill -9 -u "$UID_NUM" -x upquick 2>/dev/null || true
     pkill -9 -u "$UID_NUM" -x polybar 2>/dev/null || true
-    sleep 0.1
+    sleep 0.15
+    return 0
+}
+
+if ! flock -w 2 9; then
+    log_msg "lock busy; stopping the bar that may still hold it"
+    stop_bars
     if ! flock -w 2 9; then
         log_msg "could not acquire lock"
         exit 1
     fi
-    log_msg "acquired lock after stopping leftover polybar"
+    log_msg "acquired lock after stopping leftover bar"
 fi
 
 # Theme apply sets this, then reloads i3. That reload runs this script via
@@ -140,19 +153,7 @@ if [ "${UP_POLYBAR_FORCE:-0}" != 1 ]; then
     unset _defer _until _now
 fi
 
-stop_polybar() {
-    # Kill and wait — polybar-msg restart/quit leaves stale colors in-process.
-    pkill -u "$UID_NUM" -x polybar 2>/dev/null || true
-    local i
-    for i in 1 2 3 4 5 6 7 8 9 10; do
-        pgrep -u "$UID_NUM" -x polybar >/dev/null 2>&1 || return 0
-        pkill -u "$UID_NUM" -x polybar 2>/dev/null || true
-        sleep 0.1
-    done
-    pkill -9 -u "$UID_NUM" -x polybar 2>/dev/null || true
-    sleep 0.15
-    return 0
-}
+
 
 # Leave the current bar up until i3 answers. Killing first, then waiting,
 # is a visible gap, and a second launcher can start another gap on top.
@@ -186,8 +187,8 @@ if ! CONFIG=$(resolve_config); then
     exit 1
 fi
 
-if ! command -v polybar >/dev/null 2>&1; then
-    log_msg "polybar binary not in PATH"
+if ! command -v upquick >/dev/null 2>&1; then
+    log_msg "upquick binary not in PATH"
     exit 1
 fi
 
@@ -203,24 +204,24 @@ if [ ! -r "$CONFIG" ]; then
     exit 1
 fi
 
-stop_polybar
+stop_bars
 
-# Do not let polybar inherit fd 9. Otherwise the flock stays held for the
+# Do not let UpQuick inherit fd 9. Otherwise the flock stays held for the
 # life of the bar and the next theme launch cannot re-exec it.
-polybar -c "$CONFIG" "$BAR_NAME" >>"$LOG" 2>&1 9>&- &
-polybar_pid=$!
-disown "$polybar_pid" 2>/dev/null || true
+upquick >>"$LOG" 2>&1 9>&- &
+bar_pid=$!
+disown "$bar_pid" 2>/dev/null || true
 
 sleep 0.3
-if ! kill -0 "$polybar_pid" 2>/dev/null && ! pgrep -u "$UID_NUM" -x polybar >/dev/null 2>&1; then
-    log_msg "process exited immediately — see log (often permission denied on config.ini)"
+if ! kill -0 "$bar_pid" 2>/dev/null && ! pgrep -u "$UID_NUM" -x upquick >/dev/null 2>&1; then
+    log_msg "upquick exited immediately — see log"
     exit 1
 fi
 
 # A raced peer can spawn a second bar after our pkill. Keep only this one.
-for pid in $(pgrep -u "$UID_NUM" -x polybar 2>/dev/null || true); do
-    [ "$pid" = "$polybar_pid" ] && continue
-    log_msg "reaping extra polybar pid=$pid"
+for pid in $(pgrep -u "$UID_NUM" -x upquick 2>/dev/null || true); do
+    [ "$pid" = "$bar_pid" ] && continue
+    log_msg "reaping extra upquick pid=$pid"
     kill "$pid" 2>/dev/null || true
 done
 
