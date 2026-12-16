@@ -335,6 +335,19 @@ handle_menu_choice() {
     esac
 }
 
+dump_addon_index() {
+    load_menu_addons
+    local line
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        printf 'main\t%s\n' "$line"
+    done < <(addon_main_items || true)
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        printf 'install\t%s\n' "$line"
+    done < <(addon_install_items || true)
+}
+
 invoke_path() {
     local path="$1"
     local -a parts=()
@@ -365,6 +378,7 @@ invoke_path() {
 usage() {
     cat <<'EOF'
 Usage: up-system-menu [MENU]
+       up-system-menu --page PAGE
        up-system-menu --invoke PATH [-- ARGS...]
 
 MENU jumps to a submenu (install, style, system, ...).
@@ -385,12 +399,21 @@ EOF
 main() {
     local start="main"
     local invoke=""
+    local addon_index=0
 
     while [ $# -gt 0 ]; do
         case "$1" in
             --invoke)
                 invoke="${2:-}"
                 shift 2
+                ;;
+            --page)
+                start="${2:-main}"
+                shift 2
+                ;;
+            --addon-index)
+                addon_index=1
+                shift
                 ;;
             -h|--help)
                 usage
@@ -408,10 +431,27 @@ main() {
         esac
     done
 
+    if [ "$addon_index" -eq 1 ]; then
+        dump_addon_index
+        return 0
+    fi
+
     if [ -n "$invoke" ]; then
         export UP_MENU_SYNC=1
         invoke_path "$invoke"
         return 0
+    fi
+
+    local plugin="${UP_MENU_BIN:-${HOME}/.local/bin/up-menu}"
+    if [ -x "$plugin" ]; then
+        if [ "$start" = "main" ]; then
+            exec "$plugin"
+        fi
+        exec "$plugin" --page "$start"
+    fi
+
+    if [ "$start" = "apps" ]; then
+        exec rofi -show drun
     fi
 
     if ! command -v rofi >/dev/null 2>&1; then

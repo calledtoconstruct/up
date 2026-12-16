@@ -13,7 +13,7 @@ Up Linux Quick Start
 
 Essential shortcuts
   Super + Space          System menu
-  Super + Alt + Space    Application launcher (rofi)
+  Super + Alt + Space    Menu, opened on Apps
   Super + Return         Terminal (Alacritty)
   Super + Shift + B      Web browser
   Super + Shift + G      Theme switcher
