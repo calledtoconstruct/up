@@ -125,6 +125,7 @@ menu_options() {
                 "󰂯  Bluetooth" \
                 "󱐋  Power Profile" \
                 "󰏖  Plugins" \
+                "󰹑  Bar order" \
                 "󰔎  Night Light" \
                 "󰍹  Display Scale" \
                 "  Idle Lock" \
@@ -256,6 +257,15 @@ handle_menu_choice() {
                         run_command "$store"
                     else
                         run_in_terminal 'echo "The plugin store is not installed yet. On an Up machine, clone https://github.com/calledtoconstruct/up-plugins and run ./install.sh"'
+                    fi
+                    menu_done
+                    ;;
+                *Bar*order*)
+                    tool="${HOME}/.local/bin/up-bar-order"
+                    if [ -x "$tool" ]; then
+                        run_command "$tool"
+                    else
+                        run_in_terminal 'echo "Bar order is not installed yet. On an Up machine, clone https://github.com/calledtoconstruct/up-plugins and run ./install.sh"'
                     fi
                     menu_done
                     ;;
