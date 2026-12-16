@@ -62,6 +62,13 @@ update_progress 0 "$PROGRESS_TOTAL" "Initializing..."
 
 # Install prerequisites and navigate to repository
 update_progress 1 "$PROGRESS_TOTAL" "Installing prerequisites..."
+# The live ISO starts this unit in the background so the guide can open.
+# Wait here, with the input pane already up. An installed system has no
+# such unit, and a finished one returns immediately.
+if systemctl cat pacman-init.service >/dev/null 2>&1; then
+	log_info "Waiting for the package keyring..."
+	run_and_log systemctl start --wait pacman-init.service
+fi
 run_and_log pacman -Sy --noconfirm --needed --quiet git gptfdisk
 
 REPO_DIR="/root/up"

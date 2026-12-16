@@ -6,9 +6,14 @@
 set -euo pipefail
 
 echo "Up Linux Installer"
-echo "Installing tmux for parallel progress and input..."
-
-pacman -Sy --noconfirm --needed tmux
+# The Arch ISO already has tmux. Installing it first needs the keyring, and
+# that wait is what kept the guide off the screen.
+if command -v tmux >/dev/null 2>&1; then
+	echo "tmux is already installed."
+else
+	echo "Installing tmux for parallel progress and input..."
+	pacman -Sy --noconfirm --needed tmux
+fi
 
 # Set UP_ROOT for installation scripts (runs from /root/up on Arch ISO)
 export UP_ROOT="${UP_ROOT:-/root/up}"

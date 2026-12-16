@@ -23,9 +23,9 @@ trap 'rm -rf "$work"' EXIT
 stage="$work/tree"
 mkdir -p "$stage" "$(dirname "$OUT")"
 git -C "$ROOT" archive HEAD | tar -C "$stage" -xf -
-# The archive is HEAD. These two files are the boot hook, so the ISO gets
-# the copies in this tree even when they are not committed yet.
-cp "$ROOT/iso-live.sh" "$ROOT/make-iso.sh" "$stage/"
+# The archive is HEAD. The boot hook and the installer it starts are taken
+# from this tree even when they are not committed yet.
+cp "$ROOT/iso-live.sh" "$ROOT/make-iso.sh" "$ROOT/install.sh" "$ROOT/bootstrap.sh" "$stage/"
 chmod +x "$stage/iso-live.sh" "$stage/make-iso.sh" "$stage/install.sh" \
 	"$stage/install-unattended.sh" "$stage/bootstrap.sh" "$stage/setup.sh"
 
