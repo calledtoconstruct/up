@@ -124,6 +124,7 @@ menu_options() {
                 "  WiFi" \
                 "󰂯  Bluetooth" \
                 "󱐋  Power Profile" \
+                "󰏖  Plugins" \
                 "󰔎  Night Light" \
                 "󰍹  Display Scale" \
                 "  Idle Lock" \
@@ -241,7 +242,23 @@ handle_menu_choice() {
                 *Audio*)          _dex_or audio-controls.desktop pavucontrol; menu_done ;;
                 *WiFi*)           _dex_or wifi-controls.desktop nm-connection-editor; menu_done ;;
                 *Bluetooth*)      _dex_or bluetooth-controls.desktop blueman-manager; menu_done ;;
-                *Power*)          run_command up-power-profile; menu_done ;;
+                *Power*)
+                    if [ -x "${HOME}/.local/bin/up-power" ]; then
+                        run_command "${HOME}/.local/bin/up-power"
+                    else
+                        run_command up-power-profile
+                    fi
+                    menu_done
+                    ;;
+                *Plugins*)
+                    store="${HOME}/.local/bin/up-store"
+                    if [ -x "$store" ]; then
+                        run_command "$store"
+                    else
+                        run_in_terminal 'echo "The plugin store is not installed yet. On an Up machine, clone https://github.com/calledtoconstruct/up-plugins and run ./install.sh"'
+                    fi
+                    menu_done
+                    ;;
                 *Night*)          run_command up-night-light; menu_done ;;
                 *Display*)        run_command up-display-scale; menu_done ;;
                 *Idle*)           run_command up-idle-lock; menu_done ;;
@@ -288,7 +305,14 @@ handle_menu_choice() {
             ;;
         system)
             case "$choice" in
-                *Lock*)     run_command i3lock -c 000000; menu_done ;;
+                *Lock*)
+                    if [ -x "${HOME}/.local/bin/up-lock" ]; then
+                        run_command "${HOME}/.local/bin/up-lock" now
+                    else
+                        run_command i3lock -c 000000
+                    fi
+                    menu_done
+                    ;;
                 *Logout*)   run_command i3-msg exit; menu_done ;;
                 *Suspend*)  run_command systemctl suspend --no-ask-password || run_command sudo -n systemctl suspend; menu_done ;;
                 *Restart*)  run_command systemctl reboot --no-ask-password || run_command sudo -n systemctl reboot; menu_done ;;
