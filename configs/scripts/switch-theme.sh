@@ -4,6 +4,8 @@
 
 set -euo pipefail
 
+export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+
 # Get script directory and source utilities
 SCRIPT_DIR="$UP_ROOT/configs/scripts"
 source "$SCRIPT_DIR/theme-utils.sh"
