@@ -146,6 +146,10 @@ else
     INTERACTIVE=true
 fi
 
+if [ "$INTERACTIVE" = true ]; then
+    exec "${UPQUICK_BIN:-upquick}" --menu themes
+fi
+
 have_cmd() {
     command -v "$1" >/dev/null 2>&1
 }
@@ -1632,8 +1636,7 @@ select_theme() {
         exit 1
     fi
 
-    # Show rofi picker
-    selected=$(echo -e "$theme_list" | rofi -dmenu -p "Select Theme" -selected-row 0 -kb-cancel Escape)
+    return 1
 
     if [ -z "$selected" ]; then
         # Return empty and exit code 1 to signal cancellation

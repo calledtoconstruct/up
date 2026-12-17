@@ -50,48 +50,8 @@ Logs
 EOF
 }
 
-# Interactive menu when rofi is available and DISPLAY is set
-if [ -n "${DISPLAY:-}" ] && command -v rofi >/dev/null 2>&1; then
-    choice=$(printf '%s\n' \
-        "📖 Show quick start guide" \
-        "⌨️  Show keybindings" \
-        "📶 WiFi settings" \
-        "🎨 Switch theme" \
-        "📦 Install packages" \
-        "❓ Help system" \
-        "Cancel" | rofi -dmenu -i -p "Quick Start" -lines 7 -kb-cancel Escape || true)
-
-    case "$choice" in
-        *guide*)
-            show_help | less -R
-            ;;
-        *keybindings*)
-            if command -v up-show-keybindings >/dev/null 2>&1; then
-                up-show-keybindings
-            else
-                show_help
-            fi
-            ;;
-        *WiFi*)
-            if command -v nmtui >/dev/null 2>&1; then
-                alacritty -e nmtui 2>/dev/null || nmtui
-            else
-                notify-send "WiFi" "Open Network Manager applet or run: nmtui" 2>/dev/null || true
-            fi
-            ;;
-        *theme*)
-            up-switch-theme 2>/dev/null || true
-            ;;
-        *packages*)
-            up-pkg-install 2>/dev/null || true
-            ;;
-        *Help*)
-            up-help 2>/dev/null || show_help | less -R
-            ;;
-        *)
-            exit 0
-            ;;
-    esac
+if [ -t 1 ]; then
+    show_help | less -R
 else
     show_help
 fi

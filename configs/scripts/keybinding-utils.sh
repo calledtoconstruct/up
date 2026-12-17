@@ -335,7 +335,7 @@ generate_help_text() {
 
 # Show keybindings in rofi menu
 show_rofi_keybindings() {
-    generate_help_text "rofi" | rofi -dmenu -i -p "Keybindings" -markup-rows -width 80 -lines 25 -kb-cancel Escape
+    exec "${UPQUICK_BIN:-upquick}" --menu keys
 }
 
 # Show full keybindings in terminal

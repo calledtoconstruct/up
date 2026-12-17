@@ -163,10 +163,7 @@ menu_pick() {
     fi
 
     local choice=""
-    local rc=0
-    # Never let rofi non-zero (Escape) abort the whole script under set -e
-    choice=$(printf '%s\n' "$options" | rofi -dmenu -i -p "$prompt" \
-        -lines "$lines" -width "$width" -kb-cancel Escape) || rc=$?
+    local rc=1
 
     # Escape, empty, or cancel → back or exit depending on stack depth
     if [ -z "$choice" ] || [ "$rc" -ne 0 ]; then

@@ -197,7 +197,7 @@ handle_menu_choice() {
     case "$id" in
         main)
             case "$choice" in
-                *Apps*)     run_command rofi -show drun; menu_done ;;
+                *Apps*)     exec "${UPQUICK_BIN:-upquick}" --menu apps ;;
                 *Learn*)    menu_stack_push "learn" ;;
                 *Capture*)  menu_stack_push "capture" ;;
                 *Style*)    menu_stack_push "style" ;;
@@ -383,7 +383,7 @@ Usage: up-system-menu [MENU]
 
 MENU jumps to a submenu (install, style, system, ...).
 
---invoke walks the same handlers as the rofi menu without opening it.
+--invoke walks the same handlers as the menu without opening it.
 Trailing ARGS after -- are passed to the leaf command.
 
 Examples:
@@ -442,43 +442,11 @@ main() {
         return 0
     fi
 
-    local plugin="${UP_MENU_BIN:-${HOME}/.local/bin/up-menu}"
-    if [ -x "$plugin" ]; then
-        if [ "$start" = "main" ]; then
-            exec "$plugin"
-        fi
-        exec "$plugin" --page "$start"
+    local bin="${UPQUICK_BIN:-upquick}"
+    if [ "$start" = "main" ]; then
+        exec "$bin" --menu
     fi
-
-    if [ "$start" = "apps" ]; then
-        exec rofi -show drun
-    fi
-
-    if ! command -v rofi >/dev/null 2>&1; then
-        echo "Error: rofi is required for the system menu" >&2
-        exit 1
-    fi
-
-    menu_stack_reset
-    menu_stack_push "$start"
-
-    while [ "$(menu_stack_depth)" -gt 0 ]; do
-        local id title options pick_status=0
-        id=$(menu_stack_peek)
-        title=$(menu_title "$id")
-        options=$(menu_options "$id")
-
-        if menu_pick "$title" "$options"; then
-            handle_menu_choice "$id" "$MENU_CHOICE" || true
-        else
-            pick_status=$?
-            if [ "$pick_status" -eq "$MENU_RESULT_BACK" ]; then
-                menu_stack_pop || true
-            else
-                break
-            fi
-        fi
-    done
+    exec "$bin" --menu "$start"
 }
 
 main "$@"

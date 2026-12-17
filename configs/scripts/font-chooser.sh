@@ -237,40 +237,4 @@ if [ -n "$WANT_FONT" ]; then
     exit 0
 fi
 
-# Build menu with current font marked; put current at top if present
-MENU_ITEMS=()
-# Current first
-for font in "${AVAILABLE_FONTS[@]}"; do
-    if [ "$font" = "$CURRENT_FONT" ]; then
-        MENU_ITEMS+=("✓ $font")
-    fi
-done
-for font in "${AVAILABLE_FONTS[@]}"; do
-    if [ "$font" != "$CURRENT_FONT" ]; then
-        MENU_ITEMS+=("  $font")
-    fi
-done
-
-if [ ${#MENU_ITEMS[@]} -eq 0 ]; then
-    notify-send "Font Chooser" "No fonts found." 2>/dev/null || echo "No fonts found." >&2
-    exit 1
-fi
-
-# Prefer a readable list height
-LINES=${#MENU_ITEMS[@]}
-[ "$LINES" -gt 15 ] && LINES=15
-
-SELECTED=$(printf '%s\n' "${MENU_ITEMS[@]}" | rofi -dmenu -i -p "Choose Font (${#MENU_ITEMS[@]} available)" \
-    -lines "$LINES" -width 500 -kb-cancel Escape || true)
-
-if [ -z "$SELECTED" ]; then
-    exit 0
-fi
-
-# Strip checkmark / leading spaces
-SELECTED_FONT=$(printf '%s' "$SELECTED" | sed 's/^[* ✓]* *//')
-if [ -z "$SELECTED_FONT" ]; then
-    exit 0
-fi
-
-apply_selected_font "$SELECTED_FONT"
+exec "${UPQUICK_BIN:-upquick}" --menu fonts

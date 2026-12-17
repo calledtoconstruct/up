@@ -31,7 +31,7 @@ case "${1:-}" in
         show_full_keybindings
         ;;
     --quick|--menu|"")
-        show_quick_reference
+        exec "${UPQUICK_BIN:-upquick}" --menu keys
         ;;
     --help)
         echo "Usage: $0 [OPTION]"

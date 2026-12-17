@@ -25,7 +25,7 @@ BOOTSTRAP_PACKAGE_COUNT=7
 ESSENTIAL_PACKAGES="
     xlibre-xserver xlibre-input-libinput \
     xorg-xinit xorg-xrandr xorg-xrdb xorg-xset xorg-xsetroot \
-    i3-wm i3lock polybar rofi \
+    i3-wm i3lock polybar \
     alacritty firefox \
     neovim git base-devel sudo \
     zsh starship \

@@ -67,7 +67,17 @@ update_progress 1 "$PROGRESS_TOTAL" "Installing prerequisites..."
 # such unit, and a finished one returns immediately.
 if systemctl cat pacman-init.service >/dev/null 2>&1; then
 	log_info "Waiting for the package keyring..."
-	run_and_log systemctl start --wait pacman-init.service
+	# The live unit orders itself after time sync. This clock never syncs,
+	# so an unbounded wait sits there forever. Cap it, then init the keys.
+	if ! timeout 45 systemctl start pacman-init.service; then
+		log_warning "Package keyring service did not finish; initializing keys directly"
+		timeout 5 systemctl kill --signal=SIGKILL pacman-init.service || true
+		timeout 5 systemctl kill --signal=SIGKILL systemd-time-wait-sync.service || true
+		gpgconf --homedir /etc/pacman.d/gnupg --kill all || true
+		systemctl reset-failed pacman-init.service || true
+		pacman-key --init
+		pacman-key --populate
+	fi
 fi
 run_and_log pacman -Sy --noconfirm --needed --quiet git gptfdisk
 
