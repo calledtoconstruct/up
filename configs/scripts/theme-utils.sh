@@ -70,7 +70,9 @@ get_theme_nested() {
     echo "$value"
 }
 
-# Unique image paths for a theme (TOML directory, name-matched tree, Arch fallbacks).
+# Unique image paths for a theme's current mode (TOML directory, that mode's
+# folder, Arch fallbacks). dark/ and light/ are separate modes, so a walk of
+# the family folder stays one level deep.
 # Usage: list_theme_backgrounds "theme_name"
 list_theme_backgrounds() {
     local theme="$1"
@@ -87,7 +89,7 @@ list_theme_backgrounds() {
                     bg_directory="$(dirname "$themes_dir/${theme}.toml")/$bg_directory"
                 fi
                 if [ -d "$bg_directory" ]; then
-                    find "$bg_directory" \( -name "*.jpg" -o -name "*.jpeg" -o -name "*.png" \) 2>/dev/null || true
+                    find "$bg_directory" -maxdepth 1 \( -name "*.jpg" -o -name "*.jpeg" -o -name "*.png" \) 2>/dev/null || true
                 fi
             fi
 
@@ -102,7 +104,7 @@ list_theme_backgrounds() {
                 "$up_root/configs/backgrounds/$base" \
                 ${variant:+"$up_root/configs/backgrounds/$base/$variant"}; do
                 [ -d "$dir" ] || continue
-                find "$dir" \( -name "*.jpg" -o -name "*.jpeg" -o -name "*.png" \) 2>/dev/null || true
+                find "$dir" -maxdepth 1 \( -name "*.jpg" -o -name "*.jpeg" -o -name "*.png" \) 2>/dev/null || true
             done
         } | while IFS= read -r f; do
             [ -f "$f" ] || continue
