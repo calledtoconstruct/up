@@ -371,12 +371,14 @@ refresh_displays() {
     mode=$(read_mode)
     num=$(focused_workspace_number)
     [[ "$num" =~ ^[0-9]+$ ]] || num=1
-    if [[ "$mode" != "separate" ]]; then
+    if [[ "$mode" == "separate" ]]; then
+        k=$(((num - 1) % 10 + 1))
+        [[ "$k" =~ ^[1-9]$ ]] || return 0
+        switch_station "$k" || true
         return 0
     fi
-    k=$(((num - 1) % 10 + 1))
-    [[ "$k" =~ ^[1-9]$ ]] || return 0
-    switch_station "$k" || true
+    [[ "$num" =~ ^[1-9]$ ]] || return 0
+    switch_station "$num" || true
 }
 
 commit_layout() {
@@ -539,6 +541,109 @@ focused_output() {
     awk 'NR == 1 { print $1 }' "$file"
 }
 
+# One integer >= 1 per active output, summing to 9.
+saved_counts_ok() {
+    local n="$1" sum=0 w
+    shift
+    [[ $# -eq "$n" ]] || return 1
+    for w in "$@"; do
+        [[ "$w" =~ ^[1-9][0-9]*$ ]] || return 1
+        sum=$((sum + w))
+    done
+    [[ "$sum" -eq 9 ]]
+}
+
+# Base is 9 / n. The first 9 % n outputs get one extra. Past nine outputs,
+# the first nine get one workspace and the rest get none.
+even_split() {
+    local outputs="$1" dest="$2" n name primary i=0 c base rem
+    n=$(grep -c . "$outputs" || true)
+    : >"$dest"
+    [[ "$n" -gt 0 ]] || return 0
+    if [[ "$n" -gt 9 ]]; then
+        while read -r name primary; do
+            if [[ "$i" -lt 9 ]]; then
+                c=1
+            else
+                c=0
+            fi
+            printf '%s %s\n' "$name" "$c"
+            i=$((i + 1))
+        done <"$outputs" >"$dest"
+        return 0
+    fi
+    base=$((9 / n))
+    rem=$((9 % n))
+    while read -r name primary; do
+        if [[ "$i" -lt "$rem" ]]; then
+            c=$((base + 1))
+        else
+            c=$base
+        fi
+        printf '%s %s\n' "$name" "$c"
+        i=$((i + 1))
+    done <"$outputs" >"$dest"
+}
+
+# Writes "name count" lines. A saved desk-split is used only when it matches
+# the active outputs. The even split is not written back.
+effective_split() {
+    local outputs="$1" dest="$2" dir n=0 line name primary i
+    local -a words=()
+    n=$(grep -c . "$outputs" || true)
+    dir=$(desk_dir)
+    if [[ "$n" -gt 0 && -f "$dir/desk-split" ]]; then
+        IFS= read -r line <"$dir/desk-split" || true
+        read -r -a words <<<"${line:-}" || true
+        if saved_counts_ok "$n" "${words[@]}"; then
+            i=0
+            while read -r name primary; do
+                printf '%s %s\n' "$name" "${words[$i]}"
+                i=$((i + 1))
+            done <"$outputs" >"$dest"
+            return 0
+        fi
+    fi
+    even_split "$outputs" "$dest"
+}
+
+owner_of_num() {
+    local num="$1" file="$2" start=1 name count
+    while read -r name count; do
+        [[ "$count" =~ ^[0-9]+$ ]] || continue
+        if [[ "$count" -ge 1 && "$num" -ge "$start" && "$num" -le $((start + count - 1)) ]]; then
+            printf '%s\n' "$name"
+            return 0
+        fi
+        start=$((start + count))
+    done <"$file"
+    return 1
+}
+
+first_owned() {
+    local want="$1" file="$2" start=1 name count
+    while read -r name count; do
+        [[ "$count" =~ ^[0-9]+$ ]] || continue
+        if [[ "$name" == "$want" ]]; then
+            [[ "$count" -ge 1 ]] || return 1
+            printf '%s\n' "$start"
+            return 0
+        fi
+        start=$((start + count))
+    done <"$file"
+    return 1
+}
+
+switch_single() {
+    local k="$1" outputs="$2" split owner
+    split=$(mktemp)
+    effective_split "$outputs" "$split"
+    if owner=$(owner_of_num "$k" "$split"); then
+        i3-msg "workspace number ${k}; move workspace to output ${owner}"
+    fi
+    rm -f "$split"
+}
+
 # Separate commands only the focused output: index * 10 + station.
 switch_separate() {
     local k="$1" file="$2" focused="$3" i=0 name primary
@@ -555,13 +660,14 @@ switch_station() {
     local k="$1" mode file focused
     workspace_ok "$k" || die "bad workspace"
     mode=$(read_mode)
-    if [[ "$mode" != "separate" ]]; then
-        return 0
-    fi
     file=$(mktemp)
     i3_outputs >"$file"
-    focused=$(focused_output "$file")
-    switch_separate "$k" "$file" "$focused"
+    if [[ "$mode" == "separate" ]]; then
+        focused=$(focused_output "$file")
+        switch_separate "$k" "$file" "$focused"
+    else
+        switch_single "$k" "$file"
+    fi
     rm -f "$file"
 }
 
@@ -570,12 +676,14 @@ seat_workspaces() {
     local mode file focused i=0 name primary n cmd focused_cmd=""
     [[ $# -eq 0 ]] || die "bad seat"
     mode=$(read_mode)
-    if [[ "$mode" != "separate" ]]; then
-        return 0
-    fi
     file=$(mktemp)
     i3_outputs >"$file"
     focused=$(focused_output "$file")
+    if [[ "$mode" != "separate" ]]; then
+        seat_single "$file" "$focused"
+        rm -f "$file"
+        return 0
+    fi
     while read -r name primary; do
         if name_ok "$name"; then
             n=$((i * 10 + 1))
@@ -594,6 +702,29 @@ seat_workspaces() {
     rm -f "$file"
 }
 
+# The first number each output owns. The focused screen is last.
+seat_single() {
+    local outputs="$1" focused="$2" split name count start=1 n cmd focused_cmd=""
+    split=$(mktemp)
+    effective_split "$outputs" "$split"
+    while read -r name count; do
+        if name_ok "$name" && [[ "$count" =~ ^[1-9][0-9]*$ ]]; then
+            n=$start
+            cmd="workspace number ${n}; move workspace to output ${name}"
+            if [[ "$name" == "$focused" ]]; then
+                focused_cmd=$cmd
+            else
+                i3-msg "$cmd"
+            fi
+        fi
+        start=$((start + count))
+    done <"$split"
+    rm -f "$split"
+    if [[ -n "$focused_cmd" ]]; then
+        i3-msg "$focused_cmd"
+    fi
+}
+
 # Separate uses that output's block of nine, or station 1 through 9 on it.
 show_workspace() {
     local output number mode file index n low high
@@ -610,6 +741,7 @@ show_workspace() {
         die "bad output"
     fi
     if [[ "$mode" != "separate" ]]; then
+        show_single "$number" "$file"
         rm -f "$file"
         return 0
     fi
@@ -625,6 +757,18 @@ show_workspace() {
     fi
     rm -f "$file"
     i3-msg "workspace number ${n}; move workspace to output ${output}"
+}
+
+# Number 1 through 9 goes to the output that owns it.
+show_single() {
+    local number="$1" outputs="$2" split owner
+    [[ "$number" =~ ^[1-9]$ ]] || return 0
+    split=$(mktemp)
+    effective_split "$outputs" "$split"
+    if owner=$(owner_of_num "$number" "$split"); then
+        i3-msg "workspace number ${number}; move workspace to output ${owner}"
+    fi
+    rm -f "$split"
 }
 
 i3_focused_row() {
@@ -683,7 +827,7 @@ neighbor_output() {
 
 # Separate lands on workspace 1 of the neighbor, even when that screen shows another station.
 carry_window() {
-    local dir="$1" mode outputs raw geom name number neighbor index dest tile
+    local dir="$1" mode outputs raw geom name number neighbor index dest tile split first
     case "$dir" in
         left|right|above|below) ;;
         *) die "bad direction" ;;
@@ -712,28 +856,50 @@ carry_window() {
         i3-msg "move ${tile}"
         return 0
     fi
-    if [[ "$mode" != "separate" ]]; then
-        rm -f "$outputs"
-        return 0
+    if [[ "$mode" == "separate" ]]; then
+        if ! index=$(output_index "$neighbor" "$outputs"); then
+            rm -f "$outputs"
+            return 0
+        fi
+        dest=$((index * 10 + 1))
+    else
+        split=$(mktemp)
+        effective_split "$outputs" "$split"
+        if ! first=$(first_owned "$neighbor" "$split"); then
+            rm -f "$outputs" "$split"
+            return 0
+        fi
+        dest=$first
+        rm -f "$split"
     fi
-    if ! index=$(output_index "$neighbor" "$outputs"); then
-        rm -f "$outputs"
-        return 0
-    fi
-    dest=$((index * 10 + 1))
     rm -f "$outputs"
     i3-msg "move container to workspace number ${dest}; workspace number ${dest}; move workspace to output ${neighbor}"
+}
+
+move_single() {
+    local k="$1" outputs="$2" split owner
+    split=$(mktemp)
+    effective_split "$outputs" "$split"
+    if ! owner=$(owner_of_num "$k" "$split"); then
+        rm -f "$split"
+        return 0
+    fi
+    rm -f "$split"
+    i3-msg "move container to workspace number ${k}"
+    switch_station "$k"
 }
 
 move_station() {
     local k="$1" mode file focused index number
     workspace_ok "$k" || die "bad workspace"
     mode=$(read_mode)
-    if [[ "$mode" != "separate" ]]; then
-        return 0
-    fi
     file=$(mktemp)
     i3_outputs >"$file"
+    if [[ "$mode" != "separate" ]]; then
+        move_single "$k" "$file"
+        rm -f "$file"
+        return 0
+    fi
     focused=$(focused_output "$file")
     if ! index=$(output_index "$focused" "$file"); then
         rm -f "$file"
@@ -743,6 +909,65 @@ move_station() {
     i3-msg "move container to workspace number ${number}"
     rm -f "$file"
     switch_station "$k"
+}
+
+split_workspaces() {
+    local outputs n=0 c sum=0 dir line="" old new num i name primary
+    local old_owner new_owner changed=0 focused_num=""
+    local -a counts=()
+    outputs=$(mktemp)
+    i3_outputs >"$outputs"
+    n=$(grep -c . "$outputs" || true)
+    if [[ $# -ne "$n" ]]; then
+        rm -f "$outputs"
+        die "bad split"
+    fi
+    for c in "$@"; do
+        if ! [[ "$c" =~ ^[1-9][0-9]*$ ]]; then
+            rm -f "$outputs"
+            die "bad split"
+        fi
+        sum=$((sum + c))
+    done
+    if [[ "$sum" -ne 9 ]]; then
+        rm -f "$outputs"
+        die "bad split"
+    fi
+    old=$(mktemp)
+    new=$(mktemp)
+    effective_split "$outputs" "$old"
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    for c in "$@"; do
+        if [[ -z "$line" ]]; then
+            line=$c
+        else
+            line="$line $c"
+        fi
+    done
+    printf '%s\n' "$line" >"$dir/desk-split"
+    counts=("$@")
+    i=0
+    while read -r name primary; do
+        printf '%s %s\n' "$name" "${counts[$i]}"
+        i=$((i + 1))
+    done <"$outputs" >"$new"
+    read -r focused_num < <(i3_focused_row) || true
+    focused_num=${focused_num##* }
+    for num in 1 2 3 4 5 6 7 8 9; do
+        old_owner=$(owner_of_num "$num" "$old" || true)
+        new_owner=$(owner_of_num "$num" "$new" || true)
+        if [[ -n "$new_owner" && "$old_owner" != "$new_owner" ]]; then
+            i3-msg "workspace number ${num}; move workspace to output ${new_owner}"
+            changed=1
+        fi
+    done
+    if [[ "$changed" -eq 1 && "${focused_num:-}" =~ ^[1-9]$ ]]; then
+        if new_owner=$(owner_of_num "$focused_num" "$new"); then
+            i3-msg "workspace number ${focused_num}; move workspace to output ${new_owner}"
+        fi
+    fi
+    rm -f "$outputs" "$old" "$new"
 }
 
 cmd="${1:-}"
@@ -767,5 +992,6 @@ case "$cmd" in
     carry) carry_window "${1:-}" ;;
     seat) seat_workspaces "$@" ;;
     show) show_workspace "$@" ;;
-    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat|show" ;;
+    split) split_workspaces "$@" ;;
+    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat|show|split" ;;
 esac
