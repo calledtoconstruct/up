@@ -970,6 +970,36 @@ split_workspaces() {
     rm -f "$outputs" "$old" "$new"
 }
 
+set_name() {
+    local num="${1:-}" text="${2-}" dir file tmp line n ok
+    ok='^[A-Za-z0-9 -]{1,24}$'
+    [[ $# -le 2 ]] || die "bad name"
+    workspace_ok "$num" || die "bad number"
+    text="${text#"${text%%[! ]*}"}"
+    text="${text%"${text##*[! ]}"}"
+    if [[ -n "$text" ]]; then
+        [[ "$text" =~ $ok ]] || die "bad name"
+    fi
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    file="$dir/desk-names"
+    tmp=$(mktemp)
+    if [[ -f "$file" ]]; then
+        while IFS= read -r line || [[ -n "${line:-}" ]]; do
+            n=${line%% *}
+            [[ "$n" =~ ^[1-9]$ ]] || continue
+            [[ "$n" == "$num" ]] && continue
+            [[ "$line" == "$n "* ]] || continue
+            printf '%s\n' "$line"
+        done <"$file" >"$tmp"
+    fi
+    if [[ -n "$text" ]]; then
+        printf '%s %s\n' "$num" "$text" >>"$tmp"
+    fi
+    sort -n -o "$file" "$tmp"
+    rm -f "$tmp"
+}
+
 cmd="${1:-}"
 shift || true
 case "$cmd" in
@@ -993,5 +1023,6 @@ case "$cmd" in
     seat) seat_workspaces "$@" ;;
     show) show_workspace "$@" ;;
     split) split_workspaces "$@" ;;
-    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat|show|split" ;;
+    name) set_name "$@" ;;
+    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat|show|split|name" ;;
 esac

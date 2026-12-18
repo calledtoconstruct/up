@@ -316,4 +316,17 @@ I3_FOCUSED='eDP-1 12' bash "$ROOT/bin/up-desk" keep
 [ "$(wc -l <"$I3_LOG")" -eq 1 ] \
     || fail "single keep placed a number outside 1 through 9: $(tr '\n' ' ' <"$I3_LOG")"
 
+bash "$ROOT/bin/up-desk" mode separate
+bash "$ROOT/bin/up-desk" name 3 Mail
+grep -qx '3 Mail' "$cfg/desk-names"
+bash "$ROOT/bin/up-desk" mode single
+grep -qx '3 Mail' "$cfg/desk-names"
+bash "$ROOT/bin/up-desk" name 3
+[ ! -s "$cfg/desk-names" ]
+if bash "$ROOT/bin/up-desk" name 3 'Mail/Box'; then fail "a slash was saved"; fi
+if bash "$ROOT/bin/up-desk" name 3 'abcdefghijklmnopqrstuvwxy'; then fail "25 characters were saved"; fi
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" name 3 Notes
+[ ! -s "$I3_LOG" ]
+
 echo "desk: OK"
