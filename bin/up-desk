@@ -690,6 +690,84 @@ seat_workspaces() {
     rm -f "$file"
 }
 
+# Activate the workspace a clicked screen asked for.
+# Together commands that screen last. Each screen stays on it.
+# One list follows the output that owns the number.
+show_workspace() {
+    local output number mode file index count station
+    local name primary n cmd last="" start end low high
+    [[ $# -eq 2 ]] || die "bad show"
+    output="$1"
+    number="$2"
+    name_ok "$output" || die "bad output"
+    [[ "$number" =~ ^([1-9]|[1-9][0-9]|100)$ ]] || die "bad workspace"
+    mode=$(read_mode)
+    file=$(mktemp)
+    i3_outputs >"$file"
+    if ! index=$(output_index "$output" "$file"); then
+        rm -f "$file"
+        die "bad output"
+    fi
+    case "$mode" in
+        each)
+            count=$(count_of "$output")
+            low=$((index * 10 + 1))
+            high=$((index * 10 + count))
+            if [[ "$number" -ge "$low" && "$number" -le "$high" ]]; then
+                n=$number
+            elif [[ "$number" -le "$count" ]]; then
+                n=$((index * 10 + number))
+            else
+                rm -f "$file"
+                return 0
+            fi
+            rm -f "$file"
+            i3-msg "workspace number ${n}; move workspace to output ${output}"
+            ;;
+        list)
+            while read -r name primary; do
+                name_ok "$name" || continue
+                start=$(owned_start "$name" "$file")
+                count=$(count_of "$name")
+                end=$((start + count - 1))
+                if [[ "$number" -ge "$start" && "$number" -le "$end" ]]; then
+                    rm -f "$file"
+                    i3-msg "workspace number ${number}; move workspace to output ${name}"
+                    return 0
+                fi
+            done <"$file"
+            rm -f "$file"
+            ;;
+        *)
+            station=$(((number - 1) % 10 + 1))
+            count=$(count_of "$output")
+            if [[ "$station" -gt "$count" ]]; then
+                rm -f "$file"
+                return 0
+            fi
+            while read -r name primary; do
+                name_ok "$name" || continue
+                index=$(output_index "$name" "$file")
+                count=$(count_of "$name")
+                if [[ "$station" -gt "$count" ]]; then
+                    continue
+                fi
+                n=$((index * 10 + station))
+                cmd="workspace number ${n}; move workspace to output ${name}"
+                if [[ "$name" == "$output" ]]; then
+                    last=$cmd
+                else
+                    i3-msg "$cmd"
+                fi
+            done <"$file"
+            rm -f "$file"
+            if [[ -n "$last" ]]; then
+                i3-msg "$last"
+            fi
+            ;;
+    esac
+}
+
 i3_focused_row() {
     i3-msg -t get_workspaces | python3 -c 'import json, sys
 try:
@@ -898,5 +976,6 @@ case "$cmd" in
     move) move_station "${1:-}" ;;
     carry) carry_window "${1:-}" ;;
     seat) seat_workspaces "$@" ;;
-    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat" ;;
+    show) show_workspace "$@" ;;
+    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat|show" ;;
 esac

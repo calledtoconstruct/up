@@ -245,4 +245,53 @@ if grep -F 'exec_always --no-startup-id /usr/local/bin/up-desk seat' "$ROOT/conf
     fail "a reload would jump back to the first station"
 fi
 
+rm -f "$cfg/desk-counts"
+bash "$ROOT/bin/up-desk" mode together
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" show eDP-1 12
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 2; move workspace to output HDMI-1" ] \
+    || fail "together show did not move the other screen to that station: $(sed -n '1p' "$I3_LOG")"
+[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 12; move workspace to output eDP-1" ] \
+    || fail "together show did not finish on the clicked screen: $(sed -n '2p' "$I3_LOG")"
+
+bash "$ROOT/bin/up-desk" mode each
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" show eDP-1 15
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 15; move workspace to output eDP-1" ] \
+    || fail "each screen show ignored that screen's workspace: $(sed -n '1p' "$I3_LOG")"
+[ "$(wc -l <"$I3_LOG")" -eq 1 ] || fail "each screen show moved another display"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" show eDP-1 2
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 12; move workspace to output eDP-1" ] \
+    || fail "each screen show did not treat 2 as that screen's station: $(sed -n '1p' "$I3_LOG")"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" show HDMI-1 12
+[ ! -s "$I3_LOG" ] || fail "each screen show placed another screen's number on HDMI-1: $(cat "$I3_LOG")"
+
+bash "$ROOT/bin/up-desk" mode list
+printf 'HDMI-1 2\neDP-1 2\n' >"$cfg/desk-counts"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" show HDMI-1 3
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 3; move workspace to output eDP-1" ] \
+    || fail "one list show did not use the screen that owns 3: $(sed -n '1p' "$I3_LOG")"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" show HDMI-1 5
+[ ! -s "$I3_LOG" ] || fail "one list show invented a workspace: $(cat "$I3_LOG")"
+
+if bash "$ROOT/bin/up-desk" show --bad 1 >/dev/null 2>&1; then
+    fail "show accepted a bad output"
+fi
+if bash "$ROOT/bin/up-desk" show HDMI-1 0 >/dev/null 2>&1; then
+    fail "show accepted workspace 0"
+fi
+if bash "$ROOT/bin/up-desk" show HDMI-1 101 >/dev/null 2>&1; then
+    fail "show accepted workspace 101"
+fi
+if bash "$ROOT/bin/up-desk" show DP-9 1 >/dev/null 2>&1; then
+    fail "show accepted an output i3 does not have"
+fi
+
 echo "desk: OK"
