@@ -77,6 +77,8 @@ More than nine active outputs in Single: the first nine get one workspace each, 
 
 Each connected screen runs its own UpQuick, with `MONITOR` set to that output. A normal click or scroll on a workspace chip runs `up-desk show MONITOR INDEX`. INDEX is the chip's i3 number. The spawn is not a shell.
 
+A workspace with no windows is slightly dimmed. That includes a number the bar paints before i3 has created it. A workspace that has a window uses the normal text color. The workspace this screen is showing keeps its highlight. When that one is empty, the highlight is the accent blended 30 percent toward the bar background. An empty chip that is not showing uses text blended 55 percent toward the bar background. Urgent chips stay urgent. Occupancy comes from the i3 tree: a workspace is occupied when any descendant has an X window. Opening, closing, or moving a window updates the chips.
+
 Edit mode is the file `~/.config/up/desk-editing`. It contains `1` while editing and is removed on Escape. Bars notice it the same way they notice a mode change.
 
 A second press on the same chip within 400ms, without the pointer leaving that chip, enters edit mode. A press held 500ms on the same chip, without the pointer leaving it, also enters edit mode. The release after that hold does not switch.

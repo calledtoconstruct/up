@@ -29,6 +29,7 @@
 - Host tests use the fake `i3-msg` and `xrandr` in `tests/host/desk.sh`. Clear `I3_LOG` before each new assertion.
 - A bad argument exits non-zero. A number the mode cannot place exits 0 and writes no i3 command.
 - The row test's success line is `upquick: row_test ok`.
+- An empty workspace chip is dimmed. Text blends 55 percent toward the bar background. The showing chip keeps its highlight, and an empty showing chip blends the accent 30 percent toward the bar background. Urgent chips stay urgent. A number i3 has not created is empty. A workspace is occupied when the i3 tree has a descendant with an X window.
 
 ## Review Focus
 
@@ -319,12 +320,14 @@ EOF
 - Modify: `/home/joseph/code/worktrees/upquick-desk-modes/src/bar/layout.h`
 - Modify: `/home/joseph/code/worktrees/upquick-desk-modes/src/bar/layout.cc`
 - Modify: `/home/joseph/code/worktrees/upquick-desk-modes/src/bar/controller.cc`
+- Modify: `/home/joseph/code/worktrees/upquick-desk-modes/src/data/i3.h`
+- Modify: `/home/joseph/code/worktrees/upquick-desk-modes/src/data/i3.cc`
 - Modify: `/home/joseph/code/worktrees/upquick-desk-modes/tests/row/row_test.cc`
 - Test: `/home/joseph/code/worktrees/upquick-desk-modes/tests/row/row_test.cc`
 
 **Interfaces:**
 - Consumes: `attach_desk` JSON from Task 4: `mode`, `split`, `names`.
-- Produces: `canonical_desk_mode(const std::string &) -> std::string`. `desk_place_for_screen` returns `base` and `count` for Separate (`index * 10 + 1`, count 9) and Single (owned start and that output's split count). `chip_label(int station, const std::string &name) -> std::string` returns `3` or `3 Mail`. `build_bar_row` paints `count` chips from `desk_base`. `BarFacts` carries `desk_names` for stations 1 through 9. Unknown and old modes paint as Separate.
+- Produces: `canonical_desk_mode(const std::string &) -> std::string`. `desk_place_for_screen` returns `base` and `count` for Separate (`index * 10 + 1`, count 9) and Single (owned start and that output's split count). `chip_label(int station, const std::string &name) -> std::string` returns `3` or `3 Mail`. `mix_hex(const std::string &color, const std::string &toward, int toward_percent) -> std::string` blends channels, rounding half up. `build_bar_row` paints `count` chips from `desk_base`. `BarFacts` carries `desk_names` for stations 1 through 9. `I3Workspace::occupied` is false until the tree marks it. Unknown and old modes paint as Separate.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -341,6 +344,15 @@ A pinned eDP-1 row, mode separate, base 11, count 9, names[3] = `Mail`, and only
 
 A pinned HDMI-1 row, mode single, base 1, count 5, paints `1` through `5` only.
 
+```cpp
+expect_str(mix_hex("#cdd6f4", "#1e1e2e", 55), "#6d7187", "empty text is slightly dimmed", __LINE__);
+expect_str(mix_hex("#89b4fa", "#1e1e2e", 30), "#6987bd", "an empty highlight is a quieter accent", __LINE__);
+```
+
+A chip whose workspace is not occupied uses `#6d7187` on the default theme. A visible empty chip uses background `#6987bd`. An occupied chip keeps `#cdd6f4`, and an occupied visible chip keeps `#89b4fa`. An urgent empty chip keeps the urgent color.
+
+`i3_mark_occupied` on a tree where workspace 1 contains `"window": 5` and workspace 2 has no window sets occupied only on 1.
+
 - [ ] **Step 2: Run test to verify it fails**
 
 ```bash
@@ -353,7 +365,9 @@ Expected: FAIL to compile, or FAIL on `3 Mail` / the single slice. Update older 
 
 - [ ] **Step 3: Implement the row**
 
-Parse `names` and `split` from the screens JSON. Separate always counts nine. Single uses the split entry for that output. The chip label uses the station digit in Separate (`((index - 1) % 10) + 1`) and the i3 number in Single, then `chip_label`. The controller refreshes the screens snapshot when `desk-mode`, `desk-split`, or `desk-names` changes, the same way it already refreshes on `desk-mode`.
+Parse `names` and `split` from the screens JSON. Separate always counts nine. Single uses the split entry for that output. The chip label uses the station digit in Separate (`((index - 1) % 10) + 1`) and the i3 number in Single, then `chip_label`. A missing workspace is empty. An empty chip uses `mix_hex` at 55 percent toward the background for its text, unless it is the one showing, in which case the accent fill uses `mix_hex` at 30 percent. Urgent wins over dimming. The controller refreshes the screens snapshot when `desk-mode`, `desk-split`, or `desk-names` changes, the same way it already refreshes on `desk-mode`.
+
+`i3_mark_occupied` walks the i3 tree and sets `occupied` where a workspace has a descendant with a positive `window` number. After `get_workspaces`, and on a window event whose change is `new`, `close`, or `move`, the client requests the tree and applies those marks. Other window events stay on the fullscreen path.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -363,7 +377,7 @@ Expected: `upquick: row_test ok`.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/bar/layout.h src/bar/layout.cc src/bar/controller.cc tests/row/row_test.cc
+git add src/bar/layout.h src/bar/layout.cc src/bar/controller.cc src/data/i3.h src/data/i3.cc tests/row/row_test.cc
 git commit -m "$(cat <<'EOF'
 Show each screen's own workspace numbers and names.
 
