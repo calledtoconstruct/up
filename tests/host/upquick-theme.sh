@@ -9,7 +9,10 @@ mkdir -p "$tmp/home/.config/up"
 printf '%s\n' 'fade = true' 'blur = true' 'dim = true' 'font = "DejaVu Sans Mono"' \
     >"$tmp/home/.config/up/config"
 
+decoy="$tmp/xdg"
+mkdir -p "$decoy"
 if ! env -u DISPLAY -u WAYLAND_DISPLAY \
+    XDG_CONFIG_HOME="$decoy" \
     UP_ROOT="$ROOT" \
     bash "$ROOT/configs/scripts/switch-theme.sh" \
     --theme abundant-earth --no-reload --home "$tmp/home" \
@@ -29,6 +32,12 @@ if [ -f "$theme" ]; then
     ok "theme.json exists"
 else
     bad "theme.json missing"
+fi
+
+if [ ! -e "$decoy/upquick/theme.json" ]; then
+    ok "caller XDG_CONFIG_HOME does not receive the theme"
+else
+    bad "theme.json was written outside --home"
 fi
 
 python3 - "$theme" <<'PY'

@@ -131,7 +131,7 @@ browser = "firefox"
 # ============================================================================
 [system_functions]
 "Super+Control+A" = { desc = "Audio controls", command = "dex ~/.local/share/applications/audio-controls.desktop" }
-"Super+Control+B" = { desc = "Bluetooth controls", command = "dex ~/.local/share/applications/bluetooth-controls.desktop" }
+"Super+Control+B" = { desc = "Bluetooth controls", command = "/usr/local/share/up/configs/scripts/system-menu.sh --invoke setup/Bluetooth" }
 "Super+Control+C" = { desc = "Screenshot capture", command = "/usr/local/share/up/configs/scripts/screenshot.sh" }
 "Super+Control+D" = { desc = "Display scale", command = "/usr/local/bin/up-display-scale" }
 "Super+Control+I" = { desc = "System information", command = "dex ~/.local/share/applications/system-information.desktop" }

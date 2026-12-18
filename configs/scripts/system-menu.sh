@@ -242,7 +242,7 @@ handle_menu_choice() {
             case "$choice" in
                 *Audio*)          _dex_or audio-controls.desktop pavucontrol; menu_done ;;
                 *WiFi*)           _dex_or wifi-controls.desktop nm-connection-editor; menu_done ;;
-                *Bluetooth*)      _dex_or bluetooth-controls.desktop blueman-manager; menu_done ;;
+                *Bluetooth*)      exec "${UPQUICK_BIN:-upquick}" --menu bluetooth ;;
                 *Power*)
                     if [ -x "${HOME}/.local/bin/up-power" ]; then
                         run_command "${HOME}/.local/bin/up-power"

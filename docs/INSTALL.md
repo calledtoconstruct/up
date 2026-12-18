@@ -133,7 +133,7 @@ Packages are installed in order of importance, with different failure handling:
      ├── xlibre-xserver + X11 libraries
      ├── i3-wm + polybar + rofi
      ├── alacritty + firefox + neovim
-     ├── btop + git + base-devel
+     ├── btop + git
      ├── zsh + starship + picom
      ├── tmux + feh + networkmanager
      └── grub + efibootmgr
@@ -141,7 +141,7 @@ Packages are installed in order of importance, with different failure handling:
   2. SYSTEM             Logged failures, installation continues
      ├── thunar + flameshot + gvfs
      ├── pipewire + pulsemixer + pavucontrol
-     ├── bluez + blueman + dunst
+     ├── bluez + dunst
      ├── rofi + xclip + xdotool
      └── various system utilities
 
@@ -151,7 +151,7 @@ Packages are installed in order of importance, with different failure handling:
   4. COSMETIC           Visual enhancements
      ├── noto + dejavu + nerd fonts
      ├── papirus icons + materia gtk theme
-     └── lxappearance + fastfetch
+     └── fastfetch
 
   5. Up packages        pacman repo up-pkgs (not the AUR)
      ├── xautolock

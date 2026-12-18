@@ -262,7 +262,8 @@ update_progress 7 "$PROGRESS_TOTAL" "Installing base system..."
 
 # Pacstrap with error handling and retry
 while true; do
-    if run_pacstrap_with_progress -K /mnt base linux linux-firmware networkmanager git sudo base-devel; then
+    # shellcheck disable=SC2086
+    if run_pacstrap_with_progress -K /mnt $BOOTSTRAP_PACKAGES; then
         log_info "Pacstrap completed successfully"
         break
     fi

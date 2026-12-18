@@ -16,18 +16,19 @@ PACKAGE_GROUPS_LOADED=1
 
 # Bootstrap packages - minimal set installed by pacstrap during base system setup
 # These are the core packages needed to get the system bootable
-BOOTSTRAP_PACKAGES="base linux linux-firmware networkmanager git sudo base-devel"
-BOOTSTRAP_PACKAGE_COUNT=7
+BOOTSTRAP_PACKAGES="base linux linux-firmware networkmanager git sudo"
+BOOTSTRAP_PACKAGE_COUNT=6
 
 # Essential packages - installation failure stops the process
 # These are required for a functional desktop environment
-# Note: Some bootstrap packages (git, base-devel, sudo, networkmanager) are also here for completeness
+# Note: Some bootstrap packages (git, sudo, networkmanager) are also here for completeness.
+# base-devel is not installed. install-yay.sh and install-ghcup.sh add it when asked.
 ESSENTIAL_PACKAGES="
     xlibre-xserver xlibre-input-libinput \
     xorg-xinit xorg-xrandr xorg-xrdb xorg-xset xorg-xsetroot \
     i3-wm i3lock polybar \
     alacritty firefox \
-    neovim git base-devel sudo \
+    neovim git sudo \
     zsh starship \
     grub efibootmgr \
     picom feh tmux \
@@ -41,12 +42,12 @@ ESSENTIAL_PACKAGES="
 # Failure is logged but installation continues
 SYSTEM_PACKAGES="
     thunar flameshot \
-    pipewire pipewire-alsa pipewire-pulse pipewire-jack \
-    wireplumber pulsemixer pavucontrol playerctl \
-    bluez blueman \
+    pipewire pipewire-alsa pipewire-pulse \
+    wireplumber pulsemixer pavucontrol \
+    bluez \
     dunst gvfs xclip \
     ripgrep fd fzf \
-    jq rsync tree ncdu \
+    jq tree ncdu \
     iotop lsof strace sysstat psmisc \
     xdotool \
     less which unzip zip man-db usbutils pciutils \
@@ -56,7 +57,7 @@ SYSTEM_PACKAGES="
     ffmpeg \
     ufw \
     gpick \
-    lazygit qalculate-gtk
+    qalculate-gtk
     "
 
 # Shell enhancement tools - modern replacements for standard commands
@@ -71,7 +72,7 @@ SHELL_TOOLS="zoxide"
 COSMETIC_PACKAGES="
     noto-fonts noto-fonts-emoji ttf-dejavu \
     ttf-nerd-fonts-symbols ttf-jetbrains-mono \
-    lxappearance papirus-icon-theme materia-gtk-theme \
+    papirus-icon-theme materia-gtk-theme \
     archlinux-wallpaper fastfetch
     "
 

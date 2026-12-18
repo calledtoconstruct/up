@@ -54,4 +54,14 @@ rm -f "$MENU_LOG"
 bash "$ROOT/configs/scripts/system-menu.sh" --invoke learn/Help >/dev/null 2>&1 || true
 [ ! -f "$MENU_LOG" ] || fail "invoke launched the menu"
 
+rm -f "$MENU_LOG"
+bash "$ROOT/configs/scripts/system-menu.sh" --invoke setup/Bluetooth
+grep -Fx -- '--menu' "$MENU_LOG" >/dev/null || fail "Bluetooth did not request the menu"
+grep -Fx -- 'bluetooth' "$MENU_LOG" >/dev/null || fail "Bluetooth was not the page"
+grep -F 'Exec=/usr/local/bin/upquick --menu bluetooth' \
+    "$ROOT/configs/local/share/applications/bluetooth-controls.desktop" >/dev/null \
+    || fail "bluetooth desktop file does not open the chip"
+grep -F 'system-menu.sh --invoke setup/Bluetooth' "$ROOT/configs/keybindings.toml" >/dev/null \
+    || fail "Super+Control+B does not open the bluetooth chip"
+
 echo "menu-plugin: OK"

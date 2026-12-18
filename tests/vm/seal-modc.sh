@@ -53,6 +53,17 @@ payload_ok || {
 	echo "seal-modc: cloud-init payload is still empty" >&2
 	exit 1
 }
+# Vendor GPU and Wi-Fi blobs are unused on a virtio disk. Laptop installs
+# still get linux-firmware from the bootstrap list.
+if pacman -Qq linux-firmware >/dev/null 2>&1; then
+	sudo pacman -Rns --noconfirm linux-firmware </dev/null
+fi
+for fw in linux-firmware linux-firmware-nvidia linux-firmware-intel; do
+	if pacman -Qq "$fw" >/dev/null 2>&1; then
+		echo "seal-modc: $fw is still installed" >&2
+		exit 1
+	fi
+done
 # Arch's cloud-init 26 units talk to one process over sockets and order
 # cloud-final after multi-user.target. That cycle drops NetworkManager, so the
 # guest never gets an address. Always install one-shot stages instead.

@@ -46,6 +46,15 @@ else
     fi
 fi
 
+if grep -Eq '^bindsym Mod4\+Control\+b exec --no-startup-id .*/system-menu.sh --invoke setup/Bluetooth$' "$out"; then
+    ok "i3 bindsym Mod4+Control+b -> bluetooth page"
+else
+    bad "generated conf missing Mod4+Control+b bluetooth page"
+    if [ -f "$out" ]; then
+        grep -E 'Control\+b|Bluetooth' "$out" || true
+    fi
+fi
+
 if [ "$fail" -ne 0 ]; then
     echo "keybindings: FAIL"
     exit 1

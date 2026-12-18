@@ -91,6 +91,9 @@ done
 # Set HOME for config file writes (use override if provided)
 if [ -n "$HOME_OVERRIDE" ]; then
     HOME="$HOME_OVERRIDE"
+    # --home is the target directory. The caller's XDG_CONFIG_HOME would
+    # otherwise put UpQuick's theme file outside that directory.
+    unset XDG_CONFIG_HOME
 fi
 
 # Read user config (refresh path after possible HOME override)

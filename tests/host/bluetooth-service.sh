@@ -25,10 +25,10 @@ fi
 # shellcheck source=../../configs/scripts/package-groups.sh
 source "$ROOT/configs/scripts/package-groups.sh"
 if printf '%s\n' $SYSTEM_PACKAGES | grep -qx bluez \
-    && printf '%s\n' $SYSTEM_PACKAGES | grep -qx blueman; then
-    ok "bluez and blueman are installed packages"
+    && ! printf '%s\n' $SYSTEM_PACKAGES | grep -qx blueman; then
+    ok "bluez is installed and blueman is not"
 else
-    bad "bluez or blueman missing from SYSTEM_PACKAGES"
+    bad "bluez missing or blueman still in SYSTEM_PACKAGES"
 fi
 
 if [ "$fail" -ne 0 ]; then

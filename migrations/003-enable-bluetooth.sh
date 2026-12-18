@@ -1,7 +1,7 @@
 #!/bin/bash
 # bluez is installed, but Arch does not start bluetoothd unless the unit
-# is enabled. blueman then reports "Bluez daemon is not running", and
-# bluetoothctl exits immediately so the terminal window just flashes.
+# is enabled. bluetoothctl then exits immediately, so the Bluetooth page
+# has no adapter.
 set -euo pipefail
 
 echo "=== Migration 003: enable bluetoothd ==="
