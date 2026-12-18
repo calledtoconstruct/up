@@ -72,7 +72,6 @@ browser = "firefox"
 "Super+7" = { desc = "Switch to workspace 7", command = "/usr/local/bin/up-desk switch 7" }
 "Super+8" = { desc = "Switch to workspace 8", command = "/usr/local/bin/up-desk switch 8" }
 "Super+9" = { desc = "Switch to workspace 9", command = "/usr/local/bin/up-desk switch 9" }
-"Super+0" = { desc = "Switch to workspace 10", command = "/usr/local/bin/up-desk switch 10" }
 "Super+Shift+1" = { desc = "Move to workspace 1", command = "/usr/local/bin/up-desk move 1" }
 "Super+Shift+2" = { desc = "Move to workspace 2", command = "/usr/local/bin/up-desk move 2" }
 "Super+Shift+3" = { desc = "Move to workspace 3", command = "/usr/local/bin/up-desk move 3" }
@@ -82,7 +81,6 @@ browser = "firefox"
 "Super+Shift+7" = { desc = "Move to workspace 7", command = "/usr/local/bin/up-desk move 7" }
 "Super+Shift+8" = { desc = "Move to workspace 8", command = "/usr/local/bin/up-desk move 8" }
 "Super+Shift+9" = { desc = "Move to workspace 9", command = "/usr/local/bin/up-desk move 9" }
-"Super+Shift+0" = { desc = "Move to workspace 10", command = "/usr/local/bin/up-desk move 10" }
 "Super+Shift+Control+Left" = { desc = "Move window to the screen on the left", command = "/usr/local/bin/up-desk carry left" }
 "Super+Shift+Control+Right" = { desc = "Move window to the screen on the right", command = "/usr/local/bin/up-desk carry right" }
 "Super+Shift+Control+Up" = { desc = "Move window to the screen above", command = "/usr/local/bin/up-desk carry above" }

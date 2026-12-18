@@ -1,5 +1,5 @@
 #!/bin/bash
-# Desk layout for i3. Together, each screen, or one list.
+# Desk layout for i3. Separate or Single.
 # A place or role waits, then reverts unless it is kept.
 
 set -euo pipefail
@@ -22,7 +22,7 @@ name_ok() {
 }
 
 workspace_ok() {
-    [[ "$1" =~ ^([1-9]|10)$ ]]
+    [[ "$1" =~ ^([1-9])$ ]]
 }
 
 parse_connected() {
@@ -107,34 +107,15 @@ read_mode() {
         mode=$(tr -d '[:space:]' <"$dir/desk-mode")
     fi
     case "$mode" in
-        together|each|list) printf '%s\n' "$mode" ;;
-        *) printf 'together\n' ;;
+        single|list) printf 'single\n' ;;
+        *) printf 'separate\n' ;;
     esac
-}
-
-count_of() {
-    local name="$1" file n c found=10
-    file="$(desk_dir)/desk-counts"
-    if [[ -f "$file" ]]; then
-        while read -r n c; do
-            if [[ "$n" == "$name" && "$c" =~ ^[0-9]+$ ]]; then
-                found=$c
-            fi
-        done <"$file"
-    fi
-    if [[ "$found" -lt 1 ]]; then
-        found=1
-    fi
-    if [[ "$found" -gt 10 ]]; then
-        found=10
-    fi
-    printf '%s\n' "$found"
 }
 
 set_mode() {
     local mode="$1" dir
     case "$mode" in
-        together|each|list) ;;
+        separate|single) ;;
         *) die "bad mode" ;;
     esac
     dir=$(desk_dir)
@@ -390,12 +371,11 @@ refresh_displays() {
     mode=$(read_mode)
     num=$(focused_workspace_number)
     [[ "$num" =~ ^[0-9]+$ ]] || num=1
-    if [[ "$mode" == "list" ]]; then
-        k=$num
-    else
-        k=$(((num - 1) % 10 + 1))
+    if [[ "$mode" != "separate" ]]; then
+        return 0
     fi
-    [[ "$k" =~ ^([1-9]|10)$ ]] || return 0
+    k=$(((num - 1) % 10 + 1))
+    [[ "$k" =~ ^[1-9]$ ]] || return 0
     switch_station "$k" || true
 }
 
@@ -559,77 +539,12 @@ focused_output() {
     awk 'NR == 1 { print $1 }' "$file"
 }
 
-switch_together() {
-    local k="$1" file="$2" focused="$3" i=0 name primary count n cmd focused_cmd=""
-    while read -r name primary; do
-        if name_ok "$name"; then
-            count=$(count_of "$name")
-            if [[ "$k" -le "$count" ]]; then
-                n=$((i * 10 + k))
-                cmd="workspace number ${n}; move workspace to output ${name}"
-                if [[ "$name" == "$focused" ]]; then
-                    focused_cmd=$cmd
-                else
-                    i3-msg "$cmd"
-                fi
-            fi
-        fi
-        i=$((i + 1))
-    done <"$file"
-    if [[ -n "$focused_cmd" ]]; then
-        i3-msg "$focused_cmd"
-    fi
-}
-
-switch_each() {
-    local k="$1" file="$2" focused="$3" i=0 name primary count n
+# Separate commands only the focused output: index * 10 + station.
+switch_separate() {
+    local k="$1" file="$2" focused="$3" i=0 name primary
     while read -r name primary; do
         if [[ "$name" == "$focused" ]] && name_ok "$name"; then
-            count=$(count_of "$name")
-            [[ "$k" -le "$count" ]] || return 0
-            n=$((i * 10 + k))
-            i3-msg "workspace number ${n}; move workspace to output ${name}"
-            return 0
-        fi
-        i=$((i + 1))
-    done <"$file"
-}
-
-switch_list() {
-    local k="$1" file="$2" start=1 name primary count end
-    while read -r name primary; do
-        name_ok "$name" || continue
-        count=$(count_of "$name")
-        end=$((start + count - 1))
-        if [[ "$k" -ge "$start" && "$k" -le "$end" ]]; then
-            i3-msg "workspace number ${k}; move workspace to output ${name}"
-            return 0
-        fi
-        start=$((end + 1))
-    done <"$file"
-}
-
-station_number() {
-    local mode="$1" k="$2" file="$3" focused="$4" i=0 name primary count start=1 end
-    if [[ "$mode" == "list" ]]; then
-        while read -r name primary; do
-            name_ok "$name" || continue
-            count=$(count_of "$name")
-            end=$((start + count - 1))
-            if [[ "$k" -ge "$start" && "$k" -le "$end" ]]; then
-                printf '%s\n' "$k"
-                return 0
-            fi
-            start=$((end + 1))
-        done <"$file"
-        return 0
-    fi
-    while read -r name primary; do
-        if [[ "$name" == "$focused" ]] && name_ok "$name"; then
-            count=$(count_of "$name")
-            if [[ "$k" -le "$count" ]]; then
-                printf '%s\n' $((i * 10 + k))
-            fi
+            i3-msg "workspace number $((i * 10 + k)); move workspace to output ${name}"
             return 0
         fi
         i=$((i + 1))
@@ -640,46 +555,35 @@ switch_station() {
     local k="$1" mode file focused
     workspace_ok "$k" || die "bad workspace"
     mode=$(read_mode)
+    if [[ "$mode" != "separate" ]]; then
+        return 0
+    fi
     file=$(mktemp)
     i3_outputs >"$file"
     focused=$(focused_output "$file")
-    if [[ "$mode" == "list" ]]; then
-        switch_list "$k" "$file"
-    elif [[ "$mode" == "each" ]]; then
-        switch_each "$k" "$file" "$focused"
-    else
-        switch_together "$k" "$file" "$focused"
-    fi
+    switch_separate "$k" "$file" "$focused"
     rm -f "$file"
 }
 
-# One starting workspace on every active output. The focused screen is last.
+# Station 1 on every active output. The focused screen is last.
 seat_workspaces() {
-    local mode file focused i=0 name primary count n cmd focused_cmd=""
+    local mode file focused i=0 name primary n cmd focused_cmd=""
     [[ $# -eq 0 ]] || die "bad seat"
     mode=$(read_mode)
+    if [[ "$mode" != "separate" ]]; then
+        return 0
+    fi
     file=$(mktemp)
     i3_outputs >"$file"
     focused=$(focused_output "$file")
     while read -r name primary; do
         if name_ok "$name"; then
-            count=$(count_of "$name")
-            if [[ "$count" -ge 1 ]]; then
-                if [[ "$mode" == "list" ]]; then
-                    if ! n=$(owned_start "$name" "$file"); then
-                        n=""
-                    fi
-                else
-                    n=$((i * 10 + 1))
-                fi
-                if [[ -n "$n" ]]; then
-                    cmd="workspace number ${n}; move workspace to output ${name}"
-                    if [[ "$name" == "$focused" ]]; then
-                        focused_cmd=$cmd
-                    else
-                        i3-msg "$cmd"
-                    fi
-                fi
+            n=$((i * 10 + 1))
+            cmd="workspace number ${n}; move workspace to output ${name}"
+            if [[ "$name" == "$focused" ]]; then
+                focused_cmd=$cmd
+            else
+                i3-msg "$cmd"
             fi
         fi
         i=$((i + 1))
@@ -690,12 +594,9 @@ seat_workspaces() {
     rm -f "$file"
 }
 
-# Activate the workspace a clicked screen asked for.
-# Together commands that screen last. Each screen stays on it.
-# One list follows the output that owns the number.
+# Separate uses that output's block of nine, or station 1 through 9 on it.
 show_workspace() {
-    local output number mode file index count station
-    local name primary n cmd last="" start end low high
+    local output number mode file index n low high
     [[ $# -eq 2 ]] || die "bad show"
     output="$1"
     number="$2"
@@ -708,64 +609,22 @@ show_workspace() {
         rm -f "$file"
         die "bad output"
     fi
-    case "$mode" in
-        each)
-            count=$(count_of "$output")
-            low=$((index * 10 + 1))
-            high=$((index * 10 + count))
-            if [[ "$number" -ge "$low" && "$number" -le "$high" ]]; then
-                n=$number
-            elif [[ "$number" -le "$count" ]]; then
-                n=$((index * 10 + number))
-            else
-                rm -f "$file"
-                return 0
-            fi
-            rm -f "$file"
-            i3-msg "workspace number ${n}; move workspace to output ${output}"
-            ;;
-        list)
-            while read -r name primary; do
-                name_ok "$name" || continue
-                start=$(owned_start "$name" "$file")
-                count=$(count_of "$name")
-                end=$((start + count - 1))
-                if [[ "$number" -ge "$start" && "$number" -le "$end" ]]; then
-                    rm -f "$file"
-                    i3-msg "workspace number ${number}; move workspace to output ${name}"
-                    return 0
-                fi
-            done <"$file"
-            rm -f "$file"
-            ;;
-        *)
-            station=$(((number - 1) % 10 + 1))
-            count=$(count_of "$output")
-            if [[ "$station" -gt "$count" ]]; then
-                rm -f "$file"
-                return 0
-            fi
-            while read -r name primary; do
-                name_ok "$name" || continue
-                index=$(output_index "$name" "$file")
-                count=$(count_of "$name")
-                if [[ "$station" -gt "$count" ]]; then
-                    continue
-                fi
-                n=$((index * 10 + station))
-                cmd="workspace number ${n}; move workspace to output ${name}"
-                if [[ "$name" == "$output" ]]; then
-                    last=$cmd
-                else
-                    i3-msg "$cmd"
-                fi
-            done <"$file"
-            rm -f "$file"
-            if [[ -n "$last" ]]; then
-                i3-msg "$last"
-            fi
-            ;;
-    esac
+    if [[ "$mode" != "separate" ]]; then
+        rm -f "$file"
+        return 0
+    fi
+    low=$((index * 10 + 1))
+    high=$((index * 10 + 9))
+    if [[ "$number" -ge "$low" && "$number" -le "$high" ]]; then
+        n=$number
+    elif [[ "$number" -le 9 ]]; then
+        n=$((index * 10 + number))
+    else
+        rm -f "$file"
+        return 0
+    fi
+    rm -f "$file"
+    i3-msg "workspace number ${n}; move workspace to output ${output}"
 }
 
 i3_focused_row() {
@@ -786,26 +645,6 @@ for item in data:
 '
 }
 
-i3_visible_number() {
-    local want="$1"
-    WANT="$want" i3-msg -t get_workspaces | python3 -c 'import json, os, sys
-want = os.environ.get("WANT", "")
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    raise SystemExit(0)
-if not isinstance(data, list):
-    raise SystemExit(0)
-for item in data:
-    if not isinstance(item, dict) or item.get("output") != want or not item.get("visible"):
-        continue
-    num = item.get("num")
-    if isinstance(num, int) and num > 0:
-        sys.stdout.write("%d\n" % num)
-        break
-'
-}
-
 output_index() {
     local name="$1" file="$2" i=0 n primary
     while read -r n primary; do
@@ -814,20 +653,6 @@ output_index() {
             return 0
         fi
         i=$((i + 1))
-    done <"$file"
-    return 1
-}
-
-owned_start() {
-    local name="$1" file="$2" start=1 n primary count
-    while read -r n primary; do
-        name_ok "$n" || continue
-        if [[ "$n" == "$name" ]]; then
-            printf '%s\n' "$start"
-            return 0
-        fi
-        count=$(count_of "$n")
-        start=$((start + count))
     done <"$file"
     return 1
 }
@@ -856,11 +681,9 @@ neighbor_output() {
     ' "$geom"
 }
 
-# Together keeps the same station and shows it on every screen.
-# Each screen lands on the other screen'\''s own workspace.
-# One list lands on the number that screen owns.
+# Separate lands on workspace 1 of the neighbor, even when that screen shows another station.
 carry_window() {
-    local dir="$1" mode outputs raw geom name number neighbor index k dest shown count low high start tile
+    local dir="$1" mode outputs raw geom name number neighbor index dest tile
     case "$dir" in
         left|right|above|below) ;;
         *) die "bad direction" ;;
@@ -889,69 +712,36 @@ carry_window() {
         i3-msg "move ${tile}"
         return 0
     fi
+    if [[ "$mode" != "separate" ]]; then
+        rm -f "$outputs"
+        return 0
+    fi
     if ! index=$(output_index "$neighbor" "$outputs"); then
         rm -f "$outputs"
         return 0
     fi
-    k=$(((number - 1) % 10 + 1))
-    case "$mode" in
-        list)
-            start=$(owned_start "$neighbor" "$outputs")
-            count=$(count_of "$neighbor")
-            high=$((start + count - 1))
-            shown=$(i3_visible_number "$neighbor")
-            if [[ "$shown" =~ ^[0-9]+$ && "$shown" -ge "$start" && "$shown" -le "$high" ]]; then
-                dest=$shown
-            else
-                dest=$start
-            fi
-            rm -f "$outputs"
-            i3-msg "move container to workspace number ${dest}; workspace number ${dest}; move workspace to output ${neighbor}"
-            ;;
-        each)
-            count=$(count_of "$neighbor")
-            low=$((index * 10 + 1))
-            high=$((index * 10 + count))
-            shown=$(i3_visible_number "$neighbor")
-            if [[ "$shown" =~ ^[0-9]+$ && "$shown" -ge "$low" && "$shown" -le "$high" ]]; then
-                dest=$shown
-            elif [[ "$k" -le "$count" ]]; then
-                dest=$((index * 10 + k))
-            else
-                dest=$low
-            fi
-            rm -f "$outputs"
-            i3-msg "move container to workspace number ${dest}; workspace number ${dest}; move workspace to output ${neighbor}"
-            ;;
-        *)
-            count=$(count_of "$neighbor")
-            if [[ "$k" -gt "$count" ]]; then
-                rm -f "$outputs"
-                return 0
-            fi
-            dest=$((index * 10 + k))
-            i3-msg "move container to workspace number ${dest}"
-            switch_together "$k" "$outputs" "$neighbor"
-            rm -f "$outputs"
-            ;;
-    esac
+    dest=$((index * 10 + 1))
+    rm -f "$outputs"
+    i3-msg "move container to workspace number ${dest}; workspace number ${dest}; move workspace to output ${neighbor}"
 }
 
 move_station() {
-    local k="$1" mode file focused number
+    local k="$1" mode file focused index number
     workspace_ok "$k" || die "bad workspace"
     mode=$(read_mode)
+    if [[ "$mode" != "separate" ]]; then
+        return 0
+    fi
     file=$(mktemp)
     i3_outputs >"$file"
     focused=$(focused_output "$file")
-    # Together and each screen use this screen'\''s own station.
-    # One list uses the number, which may belong to another screen.
-    number=$(station_number "$mode" "$k" "$file" "$focused")
-    rm -f "$file"
-    if [[ -z "$number" ]]; then
+    if ! index=$(output_index "$focused" "$file"); then
+        rm -f "$file"
         return 0
     fi
+    number=$((index * 10 + k))
     i3-msg "move container to workspace number ${number}"
+    rm -f "$file"
     switch_station "$k"
 }
 
