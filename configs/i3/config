@@ -45,7 +45,7 @@ exec --no-startup-id /usr/local/share/up/configs/scripts/config-watcher.sh
 
 # exec does not run on i3 restart (Super+Ctrl+R) or reload. The bar would
 # stay up with the colors it parsed at login. exec_always re-runs launch.sh,
-# which starts UpQuick. The script's lock keeps a single bar. Rollback is
+# which starts one UpQuick bar on each connected screen. Rollback is
 # the exec line at the bottom of that script.
 exec_always --no-startup-id /usr/local/share/up/configs/polybar/launch.sh
 exec --no-startup-id /usr/local/bin/up-desk seat
