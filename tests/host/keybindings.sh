@@ -68,6 +68,12 @@ if grep -Eq '^bindsym Mod4\+Shift\+0 exec --no-startup-id /usr/local/bin/up-desk
     ok "i3 bindsym Mod4+Shift+0 -> up-desk move 10"
 else
     bad "generated conf missing Mod4+Shift+0 up-desk move"
+fi
+
+if grep -Eq '^bindsym Mod4\+Shift\+Control\+Right exec --no-startup-id /usr/local/bin/up-desk carry right$' "$out"; then
+    ok "i3 bindsym Mod4+Shift+Control+Right -> up-desk carry right"
+else
+    bad "generated conf missing Mod4+Shift+Control+Right up-desk carry"
     if [ -f "$out" ]; then
         grep -E 'Shift\+0|up-desk' "$out" || true
     fi

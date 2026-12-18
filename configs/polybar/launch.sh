@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Starts one UpQuick bar. The lock file and the theme defer stamp keep the
-# polybar names so i3 reload and theme apply still serialize a single start.
+# Starts one UpQuick bar on each connected screen. The lock file and the theme
+# defer stamp keep the polybar names so i3 reload and theme apply still
+# serialize a single start.
 # Rollback is the upquick exec at the bottom of this script.
 
 set -u
@@ -206,23 +207,79 @@ fi
 
 stop_bars
 
-# Do not let UpQuick inherit fd 9. Otherwise the flock stays held for the
-# life of the bar and the next theme launch cannot re-exec it.
-upquick >>"$LOG" 2>&1 9>&- &
-bar_pid=$!
-disown "$bar_pid" 2>/dev/null || true
+screen_ok() {
+    [[ "$1" =~ ^[A-Za-z0-9._+][A-Za-z0-9._+-]{0,63}$ ]] || return 1
+    [[ "$1" == *..* ]] && return 1
+    return 0
+}
+
+# An explicit MONITOR pins one bar. Otherwise each connected screen gets one.
+collect_screens() {
+    if [ -n "${MONITOR:-}" ]; then
+        if screen_ok "$MONITOR"; then
+            printf '%s\n' "$MONITOR"
+        fi
+        return 0
+    fi
+    if [ -z "${DISPLAY:-}" ] || ! command -v xrandr >/dev/null 2>&1; then
+        return 0
+    fi
+    xrandr --query 2>/dev/null | awk '$2 == "connected" { print $1 }'
+}
+
+bars_started=""
+start_bar() {
+    local mon="$1" pid
+    # Do not let UpQuick inherit fd 9. Otherwise the flock stays held for the
+    # life of the bar and the next theme launch cannot re-exec it.
+    if [ -n "$mon" ]; then
+        MONITOR="$mon" upquick >>"$LOG" 2>&1 9>&- &
+    else
+        upquick >>"$LOG" 2>&1 9>&- &
+    fi
+    pid=$!
+    disown "$pid" 2>/dev/null || true
+    bars_started="$bars_started $pid"
+    log_msg "started upquick pid=$pid monitor=${mon:-}"
+}
+
+screens=""
+if screens=$(collect_screens) && [ -n "$screens" ]; then
+    while IFS= read -r _mon; do
+        screen_ok "$_mon" || continue
+        start_bar "$_mon"
+    done <<EOF
+$screens
+EOF
+fi
+unset _mon
+if [ -z "${bars_started// /}" ]; then
+    start_bar ""
+fi
 
 sleep 0.3
-if ! kill -0 "$bar_pid" 2>/dev/null && ! pgrep -u "$UID_NUM" -x upquick >/dev/null 2>&1; then
+_alive=0
+for _pid in $bars_started; do
+    if kill -0 "$_pid" 2>/dev/null; then
+        _alive=1
+    fi
+done
+if [ "$_alive" -eq 0 ] && ! pgrep -u "$UID_NUM" -x upquick >/dev/null 2>&1; then
     log_msg "upquick exited immediately — see log"
     exit 1
 fi
+unset _alive
 
-# A raced peer can spawn a second bar after our pkill. Keep only this one.
-for pid in $(pgrep -u "$UID_NUM" -x upquick 2>/dev/null || true); do
-    [ "$pid" = "$bar_pid" ] && continue
-    log_msg "reaping extra upquick pid=$pid"
-    kill "$pid" 2>/dev/null || true
+# A raced peer can spawn an extra bar after our pkill. Keep the ones we started.
+for _pid in $(pgrep -u "$UID_NUM" -x upquick 2>/dev/null || true); do
+    case " $bars_started " in
+        *" $_pid "*) ;;
+        *)
+            log_msg "reaping extra upquick pid=$_pid"
+            kill "$_pid" 2>/dev/null || true
+            ;;
+    esac
 done
+unset _pid
 
 exit 0

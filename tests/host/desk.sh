@@ -25,7 +25,7 @@ cat >"$tmp/bin/i3-msg" <<'EOF'
 #!/bin/bash
 if [ "${1:-}" = "-t" ]; then
     if [ "$2" = "get_outputs" ]; then
-        printf '%s\n' '[{"name":"eDP-1","primary":false},{"name":"HDMI-1","primary":true}]'
+        printf '%s\n' '[{"name":"eDP-1","primary":false,"active":true},{"name":"xroot-0","primary":false,"active":false},{"name":"HDMI-1","primary":true,"active":true}]'
     elif [ "$2" = "get_workspaces" ]; then
         printf '%s\n' '[{"num":1,"focused":true,"output":"HDMI-1"},{"num":11,"focused":false,"output":"eDP-1"}]'
     fi
@@ -61,9 +61,19 @@ bash "$ROOT/bin/up-desk" place eDP-1 right
 cmp "$cfg/desk-revert" "$tmp/first-revert" \
     || fail "a second place forgot the original layout"
 
+: >"$I3_LOG"
 bash "$ROOT/bin/up-desk" keep
 [ ! -e "$cfg/desk-preview" ] || fail "keep left the preview open"
 [ -s "$cfg/desk-kept" ] || fail "keep did not record the preview"
+keep_restart=$(sed -n '1p' "$I3_LOG")
+keep_other=$(sed -n '2p' "$I3_LOG")
+keep_focused=$(sed -n '3p' "$I3_LOG")
+[ "$keep_restart" = "restart" ] \
+    || fail "keep did not reload the desktop: $(tr '\n' ' ' <"$I3_LOG")"
+[ "$keep_other" = "workspace number 11; move workspace to output eDP-1" ] \
+    || fail "keep did not put the other screen on its own desktop: $keep_other"
+[ "$keep_focused" = "workspace number 1; move workspace to output HDMI-1" ] \
+    || fail "keep did not restore the focused screen: $keep_focused"
 
 bash "$ROOT/bin/up-desk" mode each
 grep -qx 'each' "$cfg/desk-mode" || fail "each screen was not saved"
@@ -116,6 +126,82 @@ if bash "$ROOT/bin/up-desk" place --bad left >/dev/null 2>&1; then
 fi
 if bash "$ROOT/bin/up-desk" mode sideways >/dev/null 2>&1; then
     fail "an unknown mode was accepted"
+fi
+
+: >"$XRANDR_LOG"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" commit "mode list count eDP-1 3 place eDP-1 below"
+grep -qx 'list' "$cfg/desk-mode" || fail "commit did not save the mode: $(cat "$cfg/desk-mode")"
+grep -qx 'eDP-1 3' "$cfg/desk-counts" || fail "commit did not save the count: $(cat "$cfg/desk-counts")"
+grep -F -- '--output eDP-1 --pos 0x1080' "$XRANDR_LOG" >/dev/null \
+    || fail "commit did not place eDP-1 below: $(tr '\n' ' ' <"$XRANDR_LOG")"
+commit_restart=$(sed -n '1p' "$I3_LOG")
+commit_focus=$(sed -n '2p' "$I3_LOG")
+[ "$commit_restart" = "restart" ] || fail "commit did not reload the desktop: $(tr '\n' ' ' <"$I3_LOG")"
+[ "$commit_focus" = "workspace number 1; move workspace to output HDMI-1" ] \
+    || fail "commit did not apply the list on the focused screen: $commit_focus"
+if bash "$ROOT/bin/up-desk" commit "mode sideways" >/dev/null 2>&1; then
+    fail "commit accepted an unknown mode"
+fi
+
+bash "$ROOT/bin/up-desk" mode together
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" carry right
+carry_move=$(sed -n '1p' "$I3_LOG")
+carry_home=$(sed -n '2p' "$I3_LOG")
+carry_there=$(sed -n '3p' "$I3_LOG")
+[ "$carry_move" = "move container to workspace number 11" ] \
+    || fail "together carry did not keep station 1 on the other screen: $carry_move"
+[ "$carry_home" = "workspace number 1; move workspace to output HDMI-1" ] \
+    || fail "together carry left the home screen behind: $carry_home"
+[ "$carry_there" = "workspace number 11; move workspace to output eDP-1" ] \
+    || fail "together carry did not show that station on the other screen: $carry_there"
+
+bash "$ROOT/bin/up-desk" mode each
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" carry right
+each_carry=$(sed -n '1p' "$I3_LOG")
+[ "$each_carry" = "move container to workspace number 11; workspace number 11; move workspace to output eDP-1" ] \
+    || fail "each screen carry did not use the other screen's workspace: $each_carry"
+if [ "$(wc -l <"$I3_LOG")" -ne 1 ]; then
+    fail "each screen carry also moved another screen: $(tr '\n' ' ' <"$I3_LOG")"
+fi
+
+bash "$ROOT/bin/up-desk" mode list
+printf 'HDMI-1 2\neDP-1 2\n' >"$cfg/desk-counts"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" carry right
+list_carry=$(sed -n '1p' "$I3_LOG")
+[ "$list_carry" = "move container to workspace number 3; workspace number 3; move workspace to output eDP-1" ] \
+    || fail "one list carry did not use the number that screen owns: $list_carry"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" move 3
+list_move=$(sed -n '1p' "$I3_LOG")
+list_show=$(sed -n '2p' "$I3_LOG")
+[ "$list_move" = "move container to workspace number 3" ] \
+    || fail "one list move did not send the window to workspace 3: $list_move"
+[ "$list_show" = "workspace number 3; move workspace to output eDP-1" ] \
+    || fail "one list move did not follow onto eDP-1: $list_show"
+
+bash "$ROOT/bin/up-desk" mode each
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" move 2
+each_move=$(sed -n '1p' "$I3_LOG")
+[ "$each_move" = "move container to workspace number 2" ] \
+    || fail "each screen move left the focused screen: $each_move"
+if grep -F 'eDP-1' "$I3_LOG" >/dev/null; then
+    fail "each screen move also changed the other display"
+fi
+
+bash "$ROOT/bin/up-desk" mode together
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" carry above
+above=$(sed -n '1p' "$I3_LOG")
+[ "$above" = "move up" ] || fail "a direction with no screen did not move within the layout: $above"
+
+if bash "$ROOT/bin/up-desk" carry sideways >/dev/null 2>&1; then
+    fail "carry accepted an unknown direction"
 fi
 
 echo "desk: OK"

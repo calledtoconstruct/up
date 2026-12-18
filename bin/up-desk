@@ -101,9 +101,11 @@ save_revert_from() {
 }
 
 read_mode() {
-    local dir mode
+    local dir mode=""
     dir=$(desk_dir)
-    mode=$(tr -d '[:space:]' <"$dir/desk-mode" 2>/dev/null || true)
+    if [[ -f "$dir/desk-mode" ]]; then
+        mode=$(tr -d '[:space:]' <"$dir/desk-mode")
+    fi
     case "$mode" in
         together|each|list) printf '%s\n' "$mode" ;;
         *) printf 'together\n' ;;
@@ -138,6 +140,26 @@ set_mode() {
     dir=$(desk_dir)
     mkdir -p "$dir"
     printf '%s\n' "$mode" >"$dir/desk-mode"
+}
+
+write_count_abs() {
+    local name="$1" value="$2" dir file n c tmp
+    name_ok "$name" || die "bad output"
+    [[ "$value" =~ ^([1-9]|10)$ ]] || die "bad count"
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    file="$dir/desk-counts"
+    tmp=$(mktemp)
+    if [[ -f "$file" ]]; then
+        while read -r n c; do
+            name_ok "$n" || continue
+            [[ "$c" =~ ^[0-9]+$ ]] || continue
+            [[ "$n" == "$name" ]] && continue
+            printf '%s %s\n' "$n" "$c" >>"$tmp"
+        done <"$file"
+    fi
+    printf '%s %s\n' "$name" "$value" >>"$tmp"
+    mv "$tmp" "$file"
 }
 
 set_count() {
@@ -336,6 +358,118 @@ role_single() {
     rm -f "$raw"
 }
 
+focused_workspace_number() {
+    i3-msg -t get_workspaces | python3 -c 'import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    raise SystemExit(0)
+if not isinstance(data, list):
+    raise SystemExit(0)
+for item in data:
+    if isinstance(item, dict) and item.get("focused"):
+        num = item.get("num")
+        if isinstance(num, int):
+            sys.stdout.write(str(num))
+        break
+'
+}
+
+# The picture on a remote desktop stays stale until i3 reloads the outputs.
+refresh_displays() {
+    local tries=0 mode num k
+    command -v i3-msg >/dev/null 2>&1 || return 0
+    i3-msg restart >/dev/null 2>&1 || return 0
+    while [[ "$tries" -lt 30 ]]; do
+        if i3-msg -t get_version >/dev/null 2>&1; then
+            break
+        fi
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    mode=$(read_mode)
+    num=$(focused_workspace_number)
+    [[ "$num" =~ ^[0-9]+$ ]] || num=1
+    if [[ "$mode" == "list" ]]; then
+        k=$num
+    else
+        k=$(((num - 1) % 10 + 1))
+    fi
+    [[ "$k" =~ ^([1-9]|10)$ ]] || return 0
+    switch_station "$k" || true
+}
+
+commit_layout() {
+    local plan="$1"
+    local -a words=() roles=() places=()
+    local i=0 item verb name saved
+    [[ -n "$plan" ]] || die "bad plan"
+    read -r -a words <<<"$plan"
+    while [[ "$i" -lt ${#words[@]} ]]; do
+        case "${words[$i]}" in
+            mode)
+                i=$((i + 1))
+                [[ "$i" -lt ${#words[@]} ]] || die "bad plan"
+                set_mode "${words[$i]}"
+                ;;
+            count)
+                i=$((i + 1))
+                name="${words[$i]:-}"
+                i=$((i + 1))
+                write_count_abs "$name" "${words[$i]:-}"
+                ;;
+            role)
+                i=$((i + 1))
+                verb="${words[$i]:-}"
+                if [[ "$verb" == "extend" ]]; then
+                    roles+=("extend")
+                elif [[ "$verb" == "mirror" || "$verb" == "single" ]]; then
+                    i=$((i + 1))
+                    roles+=("$verb ${words[$i]:-}")
+                else
+                    die "bad plan"
+                fi
+                ;;
+            place)
+                i=$((i + 1))
+                name="${words[$i]:-}"
+                i=$((i + 1))
+                places+=("$name ${words[$i]:-}")
+                ;;
+            *) die "bad plan" ;;
+        esac
+        i=$((i + 1))
+    done
+    saved="${UP_DESK_PREVIEW-}"
+    UP_DESK_PREVIEW=off
+    if [[ ${#roles[@]} -gt 0 ]]; then
+        for item in "${roles[@]}"; do
+            verb=${item%% *}
+            if [[ "$verb" == "extend" ]]; then
+                role_extend
+            else
+                name=${item#* }
+                if [[ "$verb" == "mirror" ]]; then
+                    role_mirror "$name"
+                else
+                    role_single "$name"
+                fi
+            fi
+        done
+    fi
+    if [[ ${#places[@]} -gt 0 ]]; then
+        for item in "${places[@]}"; do
+            place_output "${item%% *}" "${item#* }"
+        done
+    fi
+    if [[ -n "$saved" ]]; then
+        UP_DESK_PREVIEW=$saved
+    else
+        unset UP_DESK_PREVIEW
+    fi
+    keep_layout
+}
+
 keep_layout() {
     local dir token
     dir=$(desk_dir)
@@ -344,6 +478,7 @@ keep_layout() {
         printf '%s\n' "$token" >"$dir/desk-kept"
     fi
     rm -f "$dir/desk-preview" "$dir/desk-revert"
+    refresh_displays
 }
 
 revert_layout() {
@@ -383,6 +518,8 @@ for item in data:
         continue
     name = item.get("name") or ""
     if not isinstance(name, str) or not name:
+        continue
+    if item.get("active") is False:
         continue
     row = "%s %d" % (name, 1 if item.get("primary") else 0)
     if item.get("primary"):
@@ -516,6 +653,175 @@ switch_station() {
     rm -f "$file"
 }
 
+i3_focused_row() {
+    i3-msg -t get_workspaces | python3 -c 'import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    raise SystemExit(0)
+if not isinstance(data, list):
+    raise SystemExit(0)
+for item in data:
+    if isinstance(item, dict) and item.get("focused"):
+        name = item.get("output") or ""
+        num = item.get("num")
+        if isinstance(name, str) and isinstance(num, int) and num > 0:
+            sys.stdout.write("%s %d\n" % (name, num))
+        break
+'
+}
+
+i3_visible_number() {
+    local want="$1"
+    WANT="$want" i3-msg -t get_workspaces | python3 -c 'import json, os, sys
+want = os.environ.get("WANT", "")
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    raise SystemExit(0)
+if not isinstance(data, list):
+    raise SystemExit(0)
+for item in data:
+    if not isinstance(item, dict) or item.get("output") != want or not item.get("visible"):
+        continue
+    num = item.get("num")
+    if isinstance(num, int) and num > 0:
+        sys.stdout.write("%d\n" % num)
+        break
+'
+}
+
+output_index() {
+    local name="$1" file="$2" i=0 n primary
+    while read -r n primary; do
+        if [[ "$n" == "$name" ]]; then
+            printf '%s\n' "$i"
+            return 0
+        fi
+        i=$((i + 1))
+    done <"$file"
+    return 1
+}
+
+owned_start() {
+    local name="$1" file="$2" start=1 n primary count
+    while read -r n primary; do
+        name_ok "$n" || continue
+        if [[ "$n" == "$name" ]]; then
+            printf '%s\n' "$start"
+            return 0
+        fi
+        count=$(count_of "$n")
+        start=$((start + count))
+    done <"$file"
+    return 1
+}
+
+neighbor_output() {
+    local dir="$1" self="$2" geom="$3"
+    awk -v dir="$dir" -v self="$self" '
+        $1 == self { sx = $4; sy = $5; sw = $2; sh = $3; have = 1; next }
+        { name[NR] = $1; x[NR] = $4; y[NR] = $5; w[NR] = $2; h[NR] = $3; n = NR }
+        END {
+            if (!have) exit 0
+            best = ""
+            bestgap = 0
+            for (i = 1; i <= n; i++) {
+                if (name[i] == "" || name[i] == self) continue
+                gap = -1
+                if (dir == "right" && x[i] >= sx + sw) gap = x[i] - (sx + sw)
+                else if (dir == "left" && x[i] + w[i] <= sx) gap = sx - (x[i] + w[i])
+                else if (dir == "below" && y[i] >= sy + sh) gap = y[i] - (sy + sh)
+                else if (dir == "above" && y[i] + h[i] <= sy) gap = sy - (y[i] + h[i])
+                if (gap < 0) continue
+                if (best == "" || gap < bestgap) { best = name[i]; bestgap = gap }
+            }
+            if (best != "") print best
+        }
+    ' "$geom"
+}
+
+# Together keeps the same station and shows it on every screen.
+# Each screen lands on the other screen'\''s own workspace.
+# One list lands on the number that screen owns.
+carry_window() {
+    local dir="$1" mode outputs raw geom name number neighbor index k dest shown count low high start tile
+    case "$dir" in
+        left|right|above|below) ;;
+        *) die "bad direction" ;;
+    esac
+    mode=$(read_mode)
+    outputs=$(mktemp)
+    raw=$(mktemp)
+    geom=$(mktemp)
+    i3_outputs >"$outputs"
+    read_screens >"$raw"
+    order_screens "$raw" >"$geom"
+    read -r name number < <(i3_focused_row) || true
+    if ! name_ok "${name:-}" || ! [[ "${number:-}" =~ ^[0-9]+$ ]]; then
+        rm -f "$outputs" "$raw" "$geom"
+        return 0
+    fi
+    neighbor=$(neighbor_output "$dir" "$name" "$geom")
+    rm -f "$raw" "$geom"
+    if ! name_ok "${neighbor:-}"; then
+        case "$dir" in
+            above) tile=up ;;
+            below) tile=down ;;
+            *) tile=$dir ;;
+        esac
+        rm -f "$outputs"
+        i3-msg "move ${tile}"
+        return 0
+    fi
+    if ! index=$(output_index "$neighbor" "$outputs"); then
+        rm -f "$outputs"
+        return 0
+    fi
+    k=$(((number - 1) % 10 + 1))
+    case "$mode" in
+        list)
+            start=$(owned_start "$neighbor" "$outputs")
+            count=$(count_of "$neighbor")
+            high=$((start + count - 1))
+            shown=$(i3_visible_number "$neighbor")
+            if [[ "$shown" =~ ^[0-9]+$ && "$shown" -ge "$start" && "$shown" -le "$high" ]]; then
+                dest=$shown
+            else
+                dest=$start
+            fi
+            rm -f "$outputs"
+            i3-msg "move container to workspace number ${dest}; workspace number ${dest}; move workspace to output ${neighbor}"
+            ;;
+        each)
+            count=$(count_of "$neighbor")
+            low=$((index * 10 + 1))
+            high=$((index * 10 + count))
+            shown=$(i3_visible_number "$neighbor")
+            if [[ "$shown" =~ ^[0-9]+$ && "$shown" -ge "$low" && "$shown" -le "$high" ]]; then
+                dest=$shown
+            elif [[ "$k" -le "$count" ]]; then
+                dest=$((index * 10 + k))
+            else
+                dest=$low
+            fi
+            rm -f "$outputs"
+            i3-msg "move container to workspace number ${dest}; workspace number ${dest}; move workspace to output ${neighbor}"
+            ;;
+        *)
+            count=$(count_of "$neighbor")
+            if [[ "$k" -gt "$count" ]]; then
+                rm -f "$outputs"
+                return 0
+            fi
+            dest=$((index * 10 + k))
+            i3-msg "move container to workspace number ${dest}"
+            switch_together "$k" "$outputs" "$neighbor"
+            rm -f "$outputs"
+            ;;
+    esac
+}
+
 move_station() {
     local k="$1" mode file focused number
     workspace_ok "$k" || die "bad workspace"
@@ -523,6 +829,8 @@ move_station() {
     file=$(mktemp)
     i3_outputs >"$file"
     focused=$(focused_output "$file")
+    # Together and each screen use this screen'\''s own station.
+    # One list uses the number, which may belong to another screen.
     number=$(station_number "$mode" "$k" "$file" "$focused")
     rm -f "$file"
     if [[ -z "$number" ]]; then
@@ -547,8 +855,10 @@ case "$cmd" in
         esac
         ;;
     keep) keep_layout ;;
+    commit) commit_layout "${1:-}" ;;
     revert) revert_layout ;;
     switch) switch_station "${1:-}" ;;
     move) move_station "${1:-}" ;;
-    *) die "usage: up-desk mode|count|place|role|keep|revert|switch|move" ;;
+    carry) carry_window "${1:-}" ;;
+    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry" ;;
 esac
