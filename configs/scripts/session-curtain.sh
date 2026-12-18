@@ -88,8 +88,17 @@ resolve_login() {
         printf '%s\n' "$src"
         return 0
     fi
-    if [ -f "$GREETER_BG_FILE" ]; then
-        printf '%s\n' "$GREETER_BG_FILE"
+    src="${UP_LOGIN_BACKGROUND:-}"
+    if [ -n "$src" ] && [ -f "$src" ]; then
+        printf '%s\n' "$src"
+        return 0
+    fi
+    if [ -f /usr/share/backgrounds/up/login.jpg ]; then
+        printf '%s\n' /usr/share/backgrounds/up/login.jpg
+        return 0
+    fi
+    if [ -f "${UP_ROOT}/configs/backgrounds/login.jpg" ]; then
+        printf '%s\n' "${UP_ROOT}/configs/backgrounds/login.jpg"
         return 0
     fi
     src=$(greeter_conf_background "$GREETER_CONF" || true)

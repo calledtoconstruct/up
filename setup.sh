@@ -343,10 +343,14 @@ rm -f /usr/share/xsessions/i3-with-shmconfig.desktop 2>/dev/null || true
 # Users in 'up' group can change themes without sudo
 mkdir -p "/etc/lightdm/lightdm-gtk-greeter.conf.d"
 install -d -m 775 -o root -g up /usr/share/backgrounds/up
+if [ -f "$CONFIG_DIR/backgrounds/login.jpg" ]; then
+  rm -f /usr/share/backgrounds/up/login.jpg
+  install -m 644 "$CONFIG_DIR/backgrounds/login.jpg" /usr/share/backgrounds/up/login.jpg
+fi
 cat > "/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf" << 'EOF'
 [greeter]
 theme-name = Materia
-background = /usr/share/backgrounds/archlinux/geowaves.png
+background = /usr/share/backgrounds/up/login.jpg
 EOF
 chown root:up "/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf"
 chmod 664 "/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf"

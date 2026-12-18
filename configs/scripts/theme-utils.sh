@@ -233,55 +233,64 @@ find_background() {
     echo ""
 }
 
-# LightDM GTK greeter only reads /etc/lightdm/lightdm-gtk-greeter.conf
-# (not conf.d). Copy a world-readable still so the lightdm user can open it.
-GREETER_CONF="/etc/lightdm/lightdm-gtk-greeter.conf"
+# The greeter always shows the Up login still. Theme wallpapers stay on the desktop.
+GREETER_CONF="${UP_GREETER_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf}"
 GREETER_BG_DIR="/usr/share/backgrounds/up"
-GREETER_BG_FILE="$GREETER_BG_DIR/current.jpg"
+LOGIN_STILL="/usr/share/backgrounds/up/login.jpg"
 
-set_lightdm_background() {
-    local path="$1"
-    [ -n "$path" ] && [ -f "$path" ] || return 0
-
-    local helper=""
-    if [ -x /usr/local/bin/up-set-greeter-background ]; then
-        helper=/usr/local/bin/up-set-greeter-background
-    elif [ -x "${UP_ROOT}/bin/up-set-greeter-background" ]; then
-        helper="${UP_ROOT}/bin/up-set-greeter-background"
-    fi
-
-    # Prefer the root helper so the greeter file and world-readable copy
-    # update even when the session user cannot write /etc/lightdm.
-    if [ "$(id -u)" -eq 0 ] && [ -n "$helper" ]; then
-        "$helper" "$path" || true
+login_still_path() {
+    if [ -n "${UP_LOGIN_BACKGROUND:-}" ] && [ -f "$UP_LOGIN_BACKGROUND" ]; then
+        printf '%s\n' "$UP_LOGIN_BACKGROUND"
         return 0
     fi
-    if [ -n "$helper" ] && command -v sudo >/dev/null 2>&1; then
-        if sudo -n "$helper" "$path" >/dev/null 2>&1; then
-            return 0
-        fi
+    if [ -f "$LOGIN_STILL" ]; then
+        printf '%s\n' "$LOGIN_STILL"
+        return 0
     fi
-
-    local dest="$path"
-    if mkdir -p "$GREETER_BG_DIR" 2>/dev/null && [ -w "$GREETER_BG_DIR" ]; then
-        if cp -f "$path" "$GREETER_BG_FILE" 2>/dev/null; then
-            chmod 644 "$GREETER_BG_FILE" 2>/dev/null || true
-            dest="$GREETER_BG_FILE"
-        fi
+    if [ -n "${UP_ROOT:-}" ] && [ -f "$UP_ROOT/configs/backgrounds/login.jpg" ]; then
+        printf '%s\n' "$UP_ROOT/configs/backgrounds/login.jpg"
+        return 0
     fi
+    printf '%s\n' "$LOGIN_STILL"
+}
 
-    # sed -i needs a writable directory for its tempfile, not just a writable file.
-    if [ -f "$GREETER_CONF" ] && [ -w "$GREETER_CONF" ] && [ -w "$(dirname "$GREETER_CONF")" ]; then
-        if grep -qE '^[[:space:]]*background[[:space:]]*=' "$GREETER_CONF"; then
-            sed -i "s|^[[:space:]]*background[[:space:]]*=.*|background = $dest|" "$GREETER_CONF" || true
-        else
-            printf '\nbackground = %s\n' "$dest" >>"$GREETER_CONF"
-        fi
+write_background_line() {
+    local conf="$1"
+    local dest="$2"
+    [ -n "$conf" ] && [ -n "$dest" ] || return 0
+    local dir
+    dir=$(dirname "$conf")
+    if [ -e "$conf" ]; then
+        [ -w "$conf" ] && [ -w "$dir" ] || return 0
+    else
+        mkdir -p "$dir" 2>/dev/null || return 0
+        [ -w "$dir" ] || return 0
     fi
+    if [ -f "$conf" ] && grep -qE '^[[:space:]]*background[[:space:]]*=' "$conf"; then
+        sed -i "s|^[[:space:]]*background[[:space:]]*=.*|background = $dest|" "$conf"
+    elif [ -f "$conf" ]; then
+        printf '\nbackground = %s\n' "$dest" >>"$conf"
+    else
+        printf '[greeter]\nbackground = %s\n' "$dest" >"$conf"
+    fi
+}
 
-    local theme_conf="/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf"
-    if [ -f "$theme_conf" ] && [ -w "$theme_conf" ] && [ -w "$(dirname "$theme_conf")" ]; then
-        sed -i "s|^background = .*|background = $dest|" "$theme_conf" || true
+apply_login_background() {
+    local conf="$1"
+    local still
+    still=$(login_still_path)
+    write_background_line "$conf" "$still"
+}
+
+# Kept for wallpaper callers. The path argument is ignored: the greeter stays
+# on the Up login still.
+set_lightdm_background() {
+    local still
+    still=$(login_still_path)
+    write_background_line "${UP_GREETER_CONF:-$GREETER_CONF}" "$still"
+    local theme_conf="${UP_GREETER_THEME_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf}"
+    if [ -n "${UP_GREETER_THEME_CONF:-}" ] || [ -f "$theme_conf" ]; then
+        write_background_line "$theme_conf" "$still"
     fi
     return 0
 }

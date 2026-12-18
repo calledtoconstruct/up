@@ -55,6 +55,24 @@ else
     fi
 fi
 
+if grep -Eq '^bindsym Mod4\+1 exec --no-startup-id /usr/local/bin/up-desk switch 1$' "$out"; then
+    ok "i3 bindsym Mod4+1 -> up-desk switch 1"
+else
+    bad "generated conf missing Mod4+1 up-desk switch"
+    if [ -f "$out" ]; then
+        grep -E 'Mod4\+1|up-desk' "$out" || true
+    fi
+fi
+
+if grep -Eq '^bindsym Mod4\+Shift\+0 exec --no-startup-id /usr/local/bin/up-desk move 10$' "$out"; then
+    ok "i3 bindsym Mod4+Shift+0 -> up-desk move 10"
+else
+    bad "generated conf missing Mod4+Shift+0 up-desk move"
+    if [ -f "$out" ]; then
+        grep -E 'Shift\+0|up-desk' "$out" || true
+    fi
+fi
+
 if [ "$fail" -ne 0 ]; then
     echo "keybindings: FAIL"
     exit 1

@@ -270,7 +270,7 @@ handle_menu_choice() {
                     menu_done
                     ;;
                 *Night*)          run_command up-night-light; menu_done ;;
-                *Display*)        run_command up-display-scale; menu_done ;;
+                *Display*)        exec "${UPQUICK_BIN:-upquick}" --menu monitors ;;
                 *Idle*)           run_command up-idle-lock; menu_done ;;
                 *Ready*Sound*)    run_command up-ready-sound; menu_done ;;
                 *Login*)          run_command lightdm-gtk-greeter-settings; menu_done ;;

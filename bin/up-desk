@@ -1,0 +1,554 @@
+#!/bin/bash
+# Desk layout for i3. Together, each screen, or one list.
+# A place or role waits, then reverts unless it is kept.
+
+set -euo pipefail
+
+die() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+desk_dir() {
+    local base="${XDG_CONFIG_HOME:-$HOME/.config}"
+    printf '%s/up\n' "$base"
+}
+
+name_ok() {
+    local name="$1"
+    [[ "$name" =~ ^[A-Za-z0-9._+][A-Za-z0-9._+-]{0,63}$ ]] || return 1
+    [[ "$name" == *..* ]] && return 1
+    return 0
+}
+
+workspace_ok() {
+    [[ "$1" =~ ^([1-9]|10)$ ]]
+}
+
+parse_connected() {
+    local line name w h x y primary
+    while IFS= read -r line; do
+        [[ "$line" =~ ^([A-Za-z0-9._+-]+)[[:space:]]+connected([[:space:]]+primary)?[[:space:]]+([0-9]+)x([0-9]+)([+-][0-9]+)([+-][0-9]+) ]] || continue
+        name="${BASH_REMATCH[1]}"
+        primary="${BASH_REMATCH[2]:-}"
+        w="${BASH_REMATCH[3]}"
+        h="${BASH_REMATCH[4]}"
+        x="${BASH_REMATCH[5]}"
+        y="${BASH_REMATCH[6]}"
+        name_ok "$name" || continue
+        x="${x#+}"
+        y="${y#+}"
+        if [[ "$primary" == *primary* ]]; then
+            primary=1
+        else
+            primary=0
+        fi
+        printf '%s %s %s %s %s %s\n' "$name" "$w" "$h" "$x" "$y" "$primary"
+    done
+    return 0
+}
+
+read_screens() {
+    xrandr --query | parse_connected
+}
+
+order_screens() {
+    local file="$1"
+    awk '$6 == 1 { print }' "$file"
+    awk '$6 != 1 { print }' "$file"
+}
+
+arm_preview() {
+    local dir token seconds
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    if [[ -s "$dir/desk-preview" ]]; then
+        return 0
+    fi
+    token="$$-$(date +%s%N)"
+    printf '%s\n' "$token" >"$dir/desk-preview"
+    # A layout change reverts after 12 seconds unless kept.
+    seconds="${UP_DESK_PREVIEW:-12}"
+    if [[ "$seconds" == "off" ]]; then
+        return 0
+    fi
+    if ! [[ "$seconds" =~ ^[0-9]+$ ]]; then
+        seconds=12
+    fi
+    (
+        sleep "$seconds"
+        kept=$(tr -d '[:space:]' <"$dir/desk-kept" 2>/dev/null || true)
+        if [[ "$kept" == "$token" ]]; then
+            exit 0
+        fi
+        current=$(tr -d '[:space:]' <"$dir/desk-preview" 2>/dev/null || true)
+        if [[ "$current" != "$token" ]]; then
+            exit 0
+        fi
+        "$0" revert
+    ) >/dev/null 2>&1 &
+}
+
+save_revert_from() {
+    local src="$1" dir
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    if [[ -s "$dir/desk-preview" ]]; then
+        return 0
+    fi
+    cp "$src" "$dir/desk-revert"
+    arm_preview
+}
+
+read_mode() {
+    local dir mode
+    dir=$(desk_dir)
+    mode=$(tr -d '[:space:]' <"$dir/desk-mode" 2>/dev/null || true)
+    case "$mode" in
+        together|each|list) printf '%s\n' "$mode" ;;
+        *) printf 'together\n' ;;
+    esac
+}
+
+count_of() {
+    local name="$1" file n c found=10
+    file="$(desk_dir)/desk-counts"
+    if [[ -f "$file" ]]; then
+        while read -r n c; do
+            if [[ "$n" == "$name" && "$c" =~ ^[0-9]+$ ]]; then
+                found=$c
+            fi
+        done <"$file"
+    fi
+    if [[ "$found" -lt 1 ]]; then
+        found=1
+    fi
+    if [[ "$found" -gt 10 ]]; then
+        found=10
+    fi
+    printf '%s\n' "$found"
+}
+
+set_mode() {
+    local mode="$1" dir
+    case "$mode" in
+        together|each|list) ;;
+        *) die "bad mode" ;;
+    esac
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    printf '%s\n' "$mode" >"$dir/desk-mode"
+}
+
+set_count() {
+    local name="$1" mark="$2" dir file current n c tmp
+    name_ok "$name" || die "bad output"
+    case "$mark" in
+        +|-) ;;
+        *) die "bad count" ;;
+    esac
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    file="$dir/desk-counts"
+    current=10
+    tmp=$(mktemp)
+    if [[ -f "$file" ]]; then
+        while read -r n c; do
+            name_ok "$n" || continue
+            [[ "$c" =~ ^[0-9]+$ ]] || continue
+            if [[ "$n" == "$name" ]]; then
+                current=$c
+                continue
+            fi
+            printf '%s %s\n' "$n" "$c" >>"$tmp"
+        done <"$file"
+    fi
+    if [[ "$mark" == "+" ]]; then
+        if [[ "$current" -lt 10 ]]; then
+            current=$((current + 1))
+        fi
+    elif [[ "$current" -gt 1 ]]; then
+        current=$((current - 1))
+    fi
+    printf '%s %s\n' "$name" "$current" >>"$tmp"
+    mv "$tmp" "$file"
+}
+
+place_output() {
+    local name="$1" side="$2" file found=0 sw=0 sh=0
+    local minx miny maxr maxb first=1 nx ny n w h x y p r b
+    name_ok "$name" || die "bad output"
+    case "$side" in
+        left|right|above|below) ;;
+        *) die "bad side" ;;
+    esac
+    file=$(mktemp)
+    read_screens >"$file"
+    while read -r n w h x y p; do
+        if [[ "$n" == "$name" ]]; then
+            found=1
+            sw=$w
+            sh=$h
+        fi
+    done <"$file"
+    if [[ "$found" -ne 1 ]]; then
+        rm -f "$file"
+        die "unknown output"
+    fi
+    local others=0
+    while read -r n w h x y p; do
+        [[ "$n" == "$name" ]] && continue
+        others=$((others + 1))
+        r=$((x + w))
+        b=$((y + h))
+        if [[ "$first" -eq 1 ]]; then
+            minx=$x
+            miny=$y
+            maxr=$r
+            maxb=$b
+            first=0
+        else
+            [[ "$x" -lt "$minx" ]] && minx=$x
+            [[ "$y" -lt "$miny" ]] && miny=$y
+            [[ "$r" -gt "$maxr" ]] && maxr=$r
+            [[ "$b" -gt "$maxb" ]] && maxb=$b
+        fi
+    done <"$file"
+    if [[ "$others" -lt 1 ]]; then
+        rm -f "$file"
+        return 0
+    fi
+    case "$side" in
+        left)
+            nx=$((minx - sw))
+            ny=$miny
+            ;;
+        right)
+            nx=$maxr
+            ny=$miny
+            ;;
+        above)
+            nx=$minx
+            ny=$((miny - sh))
+            ;;
+        below)
+            nx=$minx
+            ny=$maxb
+            ;;
+    esac
+    save_revert_from "$file"
+    local argv=(xrandr)
+    while read -r n w h x y p; do
+        if [[ "$n" == "$name" ]]; then
+            argv+=(--output "$n" --pos "${nx}x${ny}")
+        else
+            argv+=(--output "$n" --pos "${x}x${y}")
+        fi
+    done <"$file"
+    "${argv[@]}"
+    rm -f "$file"
+}
+
+role_extend() {
+    local raw ordered name w h x y p prev=""
+    raw=$(mktemp)
+    ordered=$(mktemp)
+    read_screens >"$raw"
+    order_screens "$raw" >"$ordered"
+    if [[ ! -s "$ordered" ]]; then
+        rm -f "$raw" "$ordered"
+        return 0
+    fi
+    save_revert_from "$raw"
+    local argv=(xrandr)
+    while read -r name w h x y p; do
+        if [[ -z "$prev" ]]; then
+            argv+=(--output "$name" --auto --pos 0x0)
+        else
+            argv+=(--output "$name" --auto --right-of "$prev")
+        fi
+        prev=$name
+    done <"$ordered"
+    "${argv[@]}"
+    rm -f "$raw" "$ordered"
+}
+
+role_mirror() {
+    local name="$1" raw n w h x y p is_primary=0 others=0 other=""
+    name_ok "$name" || die "bad output"
+    raw=$(mktemp)
+    read_screens >"$raw"
+    while read -r n w h x y p; do
+        if [[ "$n" == "$name" ]]; then
+            is_primary=$p
+        else
+            others=$((others + 1))
+            if [[ "$p" -eq 1 || -z "$other" ]]; then
+                other=$n
+            fi
+        fi
+    done <"$raw"
+    if [[ "$others" -lt 1 ]]; then
+        rm -f "$raw"
+        return 0
+    fi
+    local found=0
+    while read -r n w h x y p; do
+        [[ "$n" == "$name" ]] && found=1
+    done <"$raw"
+    if [[ "$found" -ne 1 ]]; then
+        rm -f "$raw"
+        die "unknown output"
+    fi
+    save_revert_from "$raw"
+    local argv=(xrandr)
+    if [[ "$is_primary" -eq 1 ]]; then
+        while read -r n w h x y p; do
+            [[ "$n" == "$name" ]] && continue
+            argv+=(--output "$n" --same-as "$name")
+        done <"$raw"
+    else
+        argv+=(--output "$name" --same-as "$other")
+    fi
+    "${argv[@]}"
+    rm -f "$raw"
+}
+
+role_single() {
+    local name="$1" raw n w h x y p found=0
+    name_ok "$name" || die "bad output"
+    raw=$(mktemp)
+    read_screens >"$raw"
+    while read -r n w h x y p; do
+        [[ "$n" == "$name" ]] && found=1
+    done <"$raw"
+    if [[ "$found" -ne 1 ]]; then
+        rm -f "$raw"
+        die "unknown output"
+    fi
+    save_revert_from "$raw"
+    local argv=(xrandr --output "$name" --auto --primary)
+    while read -r n w h x y p; do
+        [[ "$n" == "$name" ]] && continue
+        argv+=(--output "$n" --off)
+    done <"$raw"
+    "${argv[@]}"
+    rm -f "$raw"
+}
+
+keep_layout() {
+    local dir token
+    dir=$(desk_dir)
+    if [[ -f "$dir/desk-preview" ]]; then
+        token=$(tr -d '[:space:]' <"$dir/desk-preview")
+        printf '%s\n' "$token" >"$dir/desk-kept"
+    fi
+    rm -f "$dir/desk-preview" "$dir/desk-revert"
+}
+
+revert_layout() {
+    local dir name w h x y p any=0
+    dir=$(desk_dir)
+    if [[ ! -s "$dir/desk-revert" ]]; then
+        rm -f "$dir/desk-preview" "$dir/desk-kept"
+        return 0
+    fi
+    local argv=(xrandr)
+    while read -r name w h x y p; do
+        name_ok "$name" || continue
+        argv+=(--output "$name" --auto --pos "${x}x${y}")
+        if [[ "$p" == 1 ]]; then
+            argv+=(--primary)
+        fi
+        any=1
+    done <"$dir/desk-revert"
+    if [[ "$any" -eq 1 ]]; then
+        "${argv[@]}"
+    fi
+    rm -f "$dir/desk-preview" "$dir/desk-revert" "$dir/desk-kept"
+}
+
+i3_outputs() {
+    i3-msg -t get_outputs | python3 -c 'import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    raise SystemExit(0)
+if not isinstance(data, list):
+    raise SystemExit(0)
+primary = []
+rest = []
+for item in data:
+    if not isinstance(item, dict):
+        continue
+    name = item.get("name") or ""
+    if not isinstance(name, str) or not name:
+        continue
+    row = "%s %d" % (name, 1 if item.get("primary") else 0)
+    if item.get("primary"):
+        primary.append(row)
+    else:
+        rest.append(row)
+lines = primary + rest
+if lines:
+    sys.stdout.write("\n".join(lines) + "\n")
+'
+}
+
+i3_focused_name() {
+    i3-msg -t get_workspaces | python3 -c 'import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    raise SystemExit(0)
+if not isinstance(data, list):
+    raise SystemExit(0)
+for item in data:
+    if isinstance(item, dict) and item.get("focused"):
+        name = item.get("output") or ""
+        if isinstance(name, str):
+            sys.stdout.write(name)
+        break
+'
+}
+
+focused_output() {
+    local file="$1" focused
+    focused=$(i3_focused_name)
+    if name_ok "$focused"; then
+        printf '%s\n' "$focused"
+        return 0
+    fi
+    awk 'NR == 1 { print $1 }' "$file"
+}
+
+switch_together() {
+    local k="$1" file="$2" focused="$3" i=0 name primary count n cmd focused_cmd=""
+    while read -r name primary; do
+        if name_ok "$name"; then
+            count=$(count_of "$name")
+            if [[ "$k" -le "$count" ]]; then
+                n=$((i * 10 + k))
+                cmd="workspace number ${n}; move workspace to output ${name}"
+                if [[ "$name" == "$focused" ]]; then
+                    focused_cmd=$cmd
+                else
+                    i3-msg "$cmd"
+                fi
+            fi
+        fi
+        i=$((i + 1))
+    done <"$file"
+    if [[ -n "$focused_cmd" ]]; then
+        i3-msg "$focused_cmd"
+    fi
+}
+
+switch_each() {
+    local k="$1" file="$2" focused="$3" i=0 name primary count n
+    while read -r name primary; do
+        if [[ "$name" == "$focused" ]] && name_ok "$name"; then
+            count=$(count_of "$name")
+            [[ "$k" -le "$count" ]] || return 0
+            n=$((i * 10 + k))
+            i3-msg "workspace number ${n}; move workspace to output ${name}"
+            return 0
+        fi
+        i=$((i + 1))
+    done <"$file"
+}
+
+switch_list() {
+    local k="$1" file="$2" start=1 name primary count end
+    while read -r name primary; do
+        name_ok "$name" || continue
+        count=$(count_of "$name")
+        end=$((start + count - 1))
+        if [[ "$k" -ge "$start" && "$k" -le "$end" ]]; then
+            i3-msg "workspace number ${k}; move workspace to output ${name}"
+            return 0
+        fi
+        start=$((end + 1))
+    done <"$file"
+}
+
+station_number() {
+    local mode="$1" k="$2" file="$3" focused="$4" i=0 name primary count start=1 end
+    if [[ "$mode" == "list" ]]; then
+        while read -r name primary; do
+            name_ok "$name" || continue
+            count=$(count_of "$name")
+            end=$((start + count - 1))
+            if [[ "$k" -ge "$start" && "$k" -le "$end" ]]; then
+                printf '%s\n' "$k"
+                return 0
+            fi
+            start=$((end + 1))
+        done <"$file"
+        return 0
+    fi
+    while read -r name primary; do
+        if [[ "$name" == "$focused" ]] && name_ok "$name"; then
+            count=$(count_of "$name")
+            if [[ "$k" -le "$count" ]]; then
+                printf '%s\n' $((i * 10 + k))
+            fi
+            return 0
+        fi
+        i=$((i + 1))
+    done <"$file"
+}
+
+switch_station() {
+    local k="$1" mode file focused
+    workspace_ok "$k" || die "bad workspace"
+    mode=$(read_mode)
+    file=$(mktemp)
+    i3_outputs >"$file"
+    focused=$(focused_output "$file")
+    if [[ "$mode" == "list" ]]; then
+        switch_list "$k" "$file"
+    elif [[ "$mode" == "each" ]]; then
+        switch_each "$k" "$file" "$focused"
+    else
+        switch_together "$k" "$file" "$focused"
+    fi
+    rm -f "$file"
+}
+
+move_station() {
+    local k="$1" mode file focused number
+    workspace_ok "$k" || die "bad workspace"
+    mode=$(read_mode)
+    file=$(mktemp)
+    i3_outputs >"$file"
+    focused=$(focused_output "$file")
+    number=$(station_number "$mode" "$k" "$file" "$focused")
+    rm -f "$file"
+    if [[ -z "$number" ]]; then
+        return 0
+    fi
+    i3-msg "move container to workspace number ${number}"
+    switch_station "$k"
+}
+
+cmd="${1:-}"
+shift || true
+case "$cmd" in
+    mode) set_mode "${1:-}" ;;
+    count) set_count "${1:-}" "${2:-}" ;;
+    place) place_output "${1:-}" "${2:-}" ;;
+    role)
+        case "${1:-}" in
+            extend) role_extend ;;
+            mirror) role_mirror "${2:-}" ;;
+            single) role_single "${2:-}" ;;
+            *) die "bad role" ;;
+        esac
+        ;;
+    keep) keep_layout ;;
+    revert) revert_layout ;;
+    switch) switch_station "${1:-}" ;;
+    move) move_station "${1:-}" ;;
+    *) die "usage: up-desk mode|count|place|role|keep|revert|switch|move" ;;
+esac

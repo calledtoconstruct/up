@@ -63,26 +63,26 @@ browser = "firefox"
 # Workspaces
 # ============================================================================
 [workspaces]
-"Super+1" = { desc = "Switch to workspace 1", command = "workspace number 1" }
-"Super+2" = { desc = "Switch to workspace 2", command = "workspace number 2" }
-"Super+3" = { desc = "Switch to workspace 3", command = "workspace number 3" }
-"Super+4" = { desc = "Switch to workspace 4", command = "workspace number 4" }
-"Super+5" = { desc = "Switch to workspace 5", command = "workspace number 5" }
-"Super+6" = { desc = "Switch to workspace 6", command = "workspace number 6" }
-"Super+7" = { desc = "Switch to workspace 7", command = "workspace number 7" }
-"Super+8" = { desc = "Switch to workspace 8", command = "workspace number 8" }
-"Super+9" = { desc = "Switch to workspace 9", command = "workspace number 9" }
-"Super+0" = { desc = "Switch to workspace 10", command = "workspace number 10" }
-"Super+Shift+1" = { desc = "Move to workspace 1", command = "move container to workspace number 1" }
-"Super+Shift+2" = { desc = "Move to workspace 2", command = "move container to workspace number 2" }
-"Super+Shift+3" = { desc = "Move to workspace 3", command = "move container to workspace number 3" }
-"Super+Shift+4" = { desc = "Move to workspace 4", command = "move container to workspace number 4" }
-"Super+Shift+5" = { desc = "Move to workspace 5", command = "move container to workspace number 5" }
-"Super+Shift+6" = { desc = "Move to workspace 6", command = "move container to workspace number 6" }
-"Super+Shift+7" = { desc = "Move to workspace 7", command = "move container to workspace number 7" }
-"Super+Shift+8" = { desc = "Move to workspace 8", command = "move container to workspace number 8" }
-"Super+Shift+9" = { desc = "Move to workspace 9", command = "move container to workspace number 9" }
-"Super+Shift+0" = { desc = "Move to workspace 10", command = "move container to workspace number 10" }
+"Super+1" = { desc = "Switch to workspace 1", command = "/usr/local/bin/up-desk switch 1" }
+"Super+2" = { desc = "Switch to workspace 2", command = "/usr/local/bin/up-desk switch 2" }
+"Super+3" = { desc = "Switch to workspace 3", command = "/usr/local/bin/up-desk switch 3" }
+"Super+4" = { desc = "Switch to workspace 4", command = "/usr/local/bin/up-desk switch 4" }
+"Super+5" = { desc = "Switch to workspace 5", command = "/usr/local/bin/up-desk switch 5" }
+"Super+6" = { desc = "Switch to workspace 6", command = "/usr/local/bin/up-desk switch 6" }
+"Super+7" = { desc = "Switch to workspace 7", command = "/usr/local/bin/up-desk switch 7" }
+"Super+8" = { desc = "Switch to workspace 8", command = "/usr/local/bin/up-desk switch 8" }
+"Super+9" = { desc = "Switch to workspace 9", command = "/usr/local/bin/up-desk switch 9" }
+"Super+0" = { desc = "Switch to workspace 10", command = "/usr/local/bin/up-desk switch 10" }
+"Super+Shift+1" = { desc = "Move to workspace 1", command = "/usr/local/bin/up-desk move 1" }
+"Super+Shift+2" = { desc = "Move to workspace 2", command = "/usr/local/bin/up-desk move 2" }
+"Super+Shift+3" = { desc = "Move to workspace 3", command = "/usr/local/bin/up-desk move 3" }
+"Super+Shift+4" = { desc = "Move to workspace 4", command = "/usr/local/bin/up-desk move 4" }
+"Super+Shift+5" = { desc = "Move to workspace 5", command = "/usr/local/bin/up-desk move 5" }
+"Super+Shift+6" = { desc = "Move to workspace 6", command = "/usr/local/bin/up-desk move 6" }
+"Super+Shift+7" = { desc = "Move to workspace 7", command = "/usr/local/bin/up-desk move 7" }
+"Super+Shift+8" = { desc = "Move to workspace 8", command = "/usr/local/bin/up-desk move 8" }
+"Super+Shift+9" = { desc = "Move to workspace 9", command = "/usr/local/bin/up-desk move 9" }
+"Super+Shift+0" = { desc = "Move to workspace 10", command = "/usr/local/bin/up-desk move 10" }
 
 # ============================================================================
 # Resize Mode
