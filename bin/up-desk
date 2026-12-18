@@ -653,6 +653,43 @@ switch_station() {
     rm -f "$file"
 }
 
+# One starting workspace on every active output. The focused screen is last.
+seat_workspaces() {
+    local mode file focused i=0 name primary count n cmd focused_cmd=""
+    [[ $# -eq 0 ]] || die "bad seat"
+    mode=$(read_mode)
+    file=$(mktemp)
+    i3_outputs >"$file"
+    focused=$(focused_output "$file")
+    while read -r name primary; do
+        if name_ok "$name"; then
+            count=$(count_of "$name")
+            if [[ "$count" -ge 1 ]]; then
+                if [[ "$mode" == "list" ]]; then
+                    if ! n=$(owned_start "$name" "$file"); then
+                        n=""
+                    fi
+                else
+                    n=$((i * 10 + 1))
+                fi
+                if [[ -n "$n" ]]; then
+                    cmd="workspace number ${n}; move workspace to output ${name}"
+                    if [[ "$name" == "$focused" ]]; then
+                        focused_cmd=$cmd
+                    else
+                        i3-msg "$cmd"
+                    fi
+                fi
+            fi
+        fi
+        i=$((i + 1))
+    done <"$file"
+    if [[ -n "$focused_cmd" ]]; then
+        i3-msg "$focused_cmd"
+    fi
+    rm -f "$file"
+}
+
 i3_focused_row() {
     i3-msg -t get_workspaces | python3 -c 'import json, sys
 try:
@@ -860,5 +897,6 @@ case "$cmd" in
     switch) switch_station "${1:-}" ;;
     move) move_station "${1:-}" ;;
     carry) carry_window "${1:-}" ;;
-    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry" ;;
+    seat) seat_workspaces "$@" ;;
+    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat" ;;
 esac

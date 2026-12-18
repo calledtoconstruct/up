@@ -204,4 +204,45 @@ if bash "$ROOT/bin/up-desk" carry sideways >/dev/null 2>&1; then
     fail "carry accepted an unknown direction"
 fi
 
+bash "$ROOT/bin/up-desk" mode together
+: >"$I3_LOG"
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" seat
+seat_other=$(sed -n '1p' "$I3_LOG")
+seat_home=$(sed -n '2p' "$I3_LOG")
+[ "$seat_other" = "workspace number 11; move workspace to output eDP-1" ] \
+    || fail "together seat missed the other screen: $seat_other"
+[ "$seat_home" = "workspace number 1; move workspace to output HDMI-1" ] \
+    || fail "together seat did not finish on the focused screen: $seat_home"
+[ "$(wc -l <"$I3_LOG")" -eq 2 ] || fail "together seat moved an extra screen"
+grep -F restart "$I3_LOG" >/dev/null && fail "seat restarted i3"
+[ ! -s "$XRANDR_LOG" ] || fail "seat called xrandr"
+
+bash "$ROOT/bin/up-desk" mode each
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" seat
+each_seat=$(sed -n '1p' "$I3_LOG")
+[ "$each_seat" = "workspace number 11; move workspace to output eDP-1" ] \
+    || fail "each screen seat used the shared list: $each_seat"
+[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 1; move workspace to output HDMI-1" ] \
+    || fail "each screen seat skipped the focused screen"
+
+bash "$ROOT/bin/up-desk" mode list
+printf 'HDMI-1 2\neDP-1 2\n' >"$cfg/desk-counts"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" seat
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 3; move workspace to output eDP-1" ] \
+    || fail "one list seat did not give eDP-1 its first number: $(sed -n '1p' "$I3_LOG")"
+[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 1; move workspace to output HDMI-1" ] \
+    || fail "one list seat did not give HDMI-1 workspace 1"
+
+if bash "$ROOT/bin/up-desk" seat extra >/dev/null 2>&1; then
+    fail "seat accepted an extra argument"
+fi
+grep -F 'exec --no-startup-id /usr/local/bin/up-desk seat' "$ROOT/configs/i3/config" >/dev/null \
+    || fail "i3 does not seat screens at login"
+if grep -F 'exec_always --no-startup-id /usr/local/bin/up-desk seat' "$ROOT/configs/i3/config" >/dev/null; then
+    fail "a reload would jump back to the first station"
+fi
+
 echo "desk: OK"
