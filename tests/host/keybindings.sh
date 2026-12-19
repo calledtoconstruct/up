@@ -55,6 +55,15 @@ else
     fi
 fi
 
+if grep -Eq '^bindsym Mod4\+e exec --no-startup-id /usr/local/bin/upquick --desk-edit$' "$out"; then
+    ok "i3 bindsym Mod4+e -> upquick --desk-edit"
+else
+    bad "generated conf missing Mod4+e desk edit"
+    if [ -f "$out" ]; then
+        grep -E 'Mod4\+e|desk-edit' "$out" || true
+    fi
+fi
+
 if grep -Eq '^bindsym Mod4\+1 exec --no-startup-id /usr/local/bin/up-desk chord 1 switch$' "$out"; then
     ok "i3 bindsym Mod4+1 -> up-desk chord 1 switch"
 else

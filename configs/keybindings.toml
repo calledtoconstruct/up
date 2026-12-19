@@ -111,6 +111,7 @@ browser = "firefox"
 "Super+Shift+Control+Right" = { desc = "Move window to the screen on the right", command = "/usr/local/bin/up-desk carry right" }
 "Super+Shift+Control+Up" = { desc = "Move window to the screen above", command = "/usr/local/bin/up-desk carry above" }
 "Super+Shift+Control+Down" = { desc = "Move window to the screen below", command = "/usr/local/bin/up-desk carry below" }
+"Super+e" = { desc = "Edit workspace names", command = "/usr/local/bin/upquick --desk-edit" }
 
 # ============================================================================
 # Resize Mode

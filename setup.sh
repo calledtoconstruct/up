@@ -487,9 +487,11 @@ EOF
 chmod 644 /etc/profile.d/up-path.sh
 
 # Symlink up-* into /usr/local/bin so sudo secure_path finds them
-# (sudo does not use /etc/profile.d/up-path.sh)
+# (sudo does not use /etc/profile.d/up-path.sh).
+# Point at the installed tree. UP_ROOT is /root/up during setup, and the
+# desktop user cannot enter /root.
 mkdir -p /usr/local/bin
-for up_bin in "$UP_ROOT"/bin/up-*; do
+for up_bin in /usr/local/share/up/bin/up-*; do
   [ -e "$up_bin" ] || continue
   ln -sfn "$up_bin" "/usr/local/bin/$(basename "$up_bin")"
 done
