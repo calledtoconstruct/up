@@ -55,25 +55,56 @@ else
     fi
 fi
 
-if grep -Eq '^bindsym Mod4\+1 exec --no-startup-id /usr/local/bin/up-desk switch 1$' "$out"; then
-    ok "i3 bindsym Mod4+1 -> up-desk switch 1"
+if grep -Eq '^bindsym Mod4\+1 exec --no-startup-id /usr/local/bin/up-desk chord 1 switch$' "$out"; then
+    ok "i3 bindsym Mod4+1 -> up-desk chord 1 switch"
 else
-    bad "generated conf missing Mod4+1 up-desk switch"
+    bad "generated conf missing Mod4+1 up-desk chord"
     if [ -f "$out" ]; then
         grep -E 'Mod4\+1|up-desk' "$out" || true
     fi
 fi
 
-if grep -Eq '^bindsym Mod4\+9 exec --no-startup-id /usr/local/bin/up-desk switch 9$' "$out"; then
-    ok "i3 bindsym Mod4+9 -> up-desk switch 9"
+if grep -Eq '^bindsym Mod4\+9 exec --no-startup-id /usr/local/bin/up-desk chord 9 switch$' "$out"; then
+    ok "i3 bindsym Mod4+9 -> up-desk chord 9 switch"
 else
-    bad "generated conf missing Mod4+9 up-desk switch"
+    bad "generated conf missing Mod4+9 up-desk chord"
 fi
 
-if grep -Eq 'Mod4\+Shift\+0|bindsym Mod4\+0 |move 10|switch 10' "$out"; then
-    bad "generated conf still has Mod4+Shift+0 or move 10"
+if grep -Eq '^bindsym Mod4\+0 exec --no-startup-id /usr/local/bin/up-desk chord 0 switch$' "$out"; then
+    ok "i3 bindsym Mod4+0 -> up-desk chord 0 switch"
 else
-    ok "Mod4+Shift+0 and move 10 are absent"
+    bad "generated conf missing Mod4+0 chord digit"
+fi
+
+if grep -Eq '^bindsym --release Mod4\+1 exec --no-startup-id /usr/local/bin/up-desk chord-up 1$' "$out"; then
+    ok "release Mod4+1 -> chord-up 1"
+else
+    bad "generated conf missing release chord-up 1"
+fi
+
+if grep -Eq '^bindsym Mod4\+Shift\+1 exec --no-startup-id /usr/local/bin/up-desk chord 1 move$' "$out"; then
+    ok "i3 bindsym Mod4+Shift+1 -> up-desk chord 1 move"
+else
+    bad "generated conf missing Mod4+Shift+1 chord move"
+fi
+
+if grep -Eq '^bindsym --release Mod4\+Shift\+0 exec --no-startup-id /usr/local/bin/up-desk chord-up 0$' "$out"; then
+    ok "release Mod4+Shift+0 -> chord-up 0"
+else
+    bad "generated conf missing release Shift+0 chord-up"
+fi
+
+if grep -Eq '^bindsym --release Super_L exec --no-startup-id /usr/local/bin/up-desk chord-commit$' "$out" \
+    && grep -Eq '^bindsym --release Super_R exec --no-startup-id /usr/local/bin/up-desk chord-commit$' "$out"; then
+    ok "releasing Super commits a one-digit chord"
+else
+    bad "generated conf missing Super release chord-commit"
+fi
+
+if grep -Eq 'up-desk switch |up-desk move |move 10|switch 10' "$out"; then
+    bad "generated conf still switches or moves a workspace immediately"
+else
+    ok "workspace keys arm a chord instead of switching immediately"
 fi
 
 if grep -Eq '^bindsym Mod4\+Shift\+Control\+Right exec --no-startup-id /usr/local/bin/up-desk carry right$' "$out"; then

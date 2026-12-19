@@ -161,6 +161,12 @@ generate_i3_keybindings() {
         
         # Skip empty commands (disabled keybindings)
         if (cmd == "") next
+
+        # release = "yes" is a field. A key named "release ..." would break $1.
+        rel = ""
+        if (extract_quoted($0, "release") && _extracted == "yes") {
+            rel = " --release"
+        }
         
         # Substitute variables
         gsub(/\$mod/, mod, cmd)
@@ -172,13 +178,13 @@ generate_i3_keybindings() {
         if (mode != "") {
             # Mode-specific binding (MODE|name|bindsym ... for later assembly)
             # Use | delimiter so commands containing colons stay intact
-            printf "MODE|%s|bindsym %s %s\n", mode, key, cmd
+            printf "MODE|%s|bindsym%s %s %s\n", mode, rel, key, cmd
         } else if (is_i3_command(cmd)) {
             # i3 internal command (no exec needed)
-            printf "bindsym %s %s\n", key, cmd
+            printf "bindsym%s %s %s\n", rel, key, cmd
         } else {
             # External command — --no-startup-id avoids i3 startup notifications
-            printf "bindsym %s exec --no-startup-id %s\n", key, cmd
+            printf "bindsym%s %s exec --no-startup-id %s\n", rel, key, cmd
         }
     }
     ' | {

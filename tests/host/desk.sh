@@ -84,6 +84,9 @@ chmod +x "$tmp/bin/xrandr" "$tmp/bin/i3-msg"
 export PATH="$tmp/bin:$PATH"
 export XDG_CONFIG_HOME="$tmp/config"
 export HOME="$tmp/home"
+# The suite calls chord-expire itself. A live two-second waiter would
+# switch workspaces after later checks have already read the log.
+export UP_DESK_CHORD_TIMER=off
 export UP_DESK_PREVIEW=off
 export XRANDR_LOG="$tmp/xrandr.log"
 export I3_LOG="$tmp/i3.log"
@@ -247,28 +250,28 @@ printf 'list\n' >"$cfg/desk-mode"
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" switch 7
 grep -qx 'list' "$cfg/desk-mode" || fail "reading single rewrote the mode"
-[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 7; move workspace to output eDP-1" ] \
-    || fail "single switch did not put 7 on eDP-1: $(tr '\n' ' ' <"$I3_LOG")"
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 7; move workspace to output HDMI-1" ] \
+    || fail "single switch did not put 7 on the screen that owns it: $(tr '\n' ' ' <"$I3_LOG")"
 [ "$(wc -l <"$I3_LOG")" -eq 1 ] || fail "single switch sent extra commands"
 
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" move 6
 [ "$(sed -n '1p' "$I3_LOG")" = "move container to workspace number 6" ] \
     || fail "single move did not take the window first: $(sed -n '1p' "$I3_LOG")"
-[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 6; move workspace to output eDP-1" ] \
+[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 6; move workspace to output HDMI-1" ] \
     || fail "single move did not show 6 on its screen: $(sed -n '2p' "$I3_LOG")"
 [ "$(wc -l <"$I3_LOG")" -eq 2 ] || fail "single move sent extra commands"
 
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" carry right
-[ "$(sed -n '1p' "$I3_LOG")" = "move container to workspace number 6; workspace number 6; move workspace to output eDP-1" ] \
+[ "$(sed -n '1p' "$I3_LOG")" = "move container to workspace number 11; workspace number 11; move workspace to output eDP-1" ] \
     || fail "single carry did not land on the neighbor's first workspace: $(sed -n '1p' "$I3_LOG")"
 [ "$(wc -l <"$I3_LOG")" -eq 1 ] || fail "single carry sent extra commands"
 
 : >"$I3_LOG"
 : >"$XRANDR_LOG"
 bash "$ROOT/bin/up-desk" seat
-[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 6; move workspace to output eDP-1" ] \
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 11; move workspace to output eDP-1" ] \
     || fail "single seat missed the other screen: $(sed -n '1p' "$I3_LOG")"
 [ "$(sed -n '2p' "$I3_LOG")" = "workspace number 1; move workspace to output HDMI-1" ] \
     || fail "single seat did not finish on the focused screen: $(sed -n '2p' "$I3_LOG")"
@@ -278,59 +281,69 @@ grep -F restart "$I3_LOG" >/dev/null && fail "seat restarted i3"
 
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" show HDMI-1 7
-[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 7; move workspace to output eDP-1" ] \
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 7; move workspace to output HDMI-1" ] \
     || fail "single show did not follow the owner: $(sed -n '1p' "$I3_LOG")"
 [ "$(wc -l <"$I3_LOG")" -eq 1 ] || fail "single show sent extra commands"
 
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" show HDMI-1 10
-[ ! -s "$I3_LOG" ] || fail "single show placed a number past 9: $(cat "$I3_LOG")"
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 10; move workspace to output HDMI-1" ] \
+    || fail "single show did not open workspace 10: $(cat "$I3_LOG")"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" show HDMI-1 12
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 12; move workspace to output eDP-1" ] \
+    || fail "single show did not follow workspace 12: $(cat "$I3_LOG")"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" show HDMI-1 21
+[ ! -s "$I3_LOG" ] || fail "single show placed a number past 20: $(cat "$I3_LOG")"
 
 : >"$I3_LOG"
-bash "$ROOT/bin/up-desk" split 6 3
-grep -qx '6 3' "$cfg/desk-split" || fail "split was not saved: $(cat "$cfg/desk-split" 2>/dev/null || true)"
-[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 6; move workspace to output HDMI-1" ] \
-    || fail "split did not move workspace 6: $(sed -n '1p' "$I3_LOG")"
-[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 1; move workspace to output HDMI-1" ] \
-    || fail "split did not show the focused workspace again: $(sed -n '2p' "$I3_LOG")"
-[ "$(wc -l <"$I3_LOG")" -eq 2 ] || fail "split sent extra commands: $(tr '\n' ' ' <"$I3_LOG")"
+bash "$ROOT/bin/up-desk" split 12 8
+grep -qx '12 8' "$cfg/desk-split" || fail "split was not saved: $(cat "$cfg/desk-split" 2>/dev/null || true)"
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 11; move workspace to output HDMI-1" ] \
+    || fail "split did not move workspace 11: $(sed -n '1p' "$I3_LOG")"
+[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 12; move workspace to output HDMI-1" ] \
+    || fail "split did not move workspace 12: $(sed -n '2p' "$I3_LOG")"
+[ "$(sed -n '3p' "$I3_LOG")" = "workspace number 1; move workspace to output HDMI-1" ] \
+    || fail "split did not show the focused workspace again: $(sed -n '3p' "$I3_LOG")"
+[ "$(wc -l <"$I3_LOG")" -eq 3 ] || fail "split sent extra commands: $(tr '\n' ' ' <"$I3_LOG")"
 
 : >"$I3_LOG"
-bash "$ROOT/bin/up-desk" split 6 3
+bash "$ROOT/bin/up-desk" split 12 8
 [ ! -s "$I3_LOG" ] || fail "an unchanged split talked to i3: $(cat "$I3_LOG")"
-grep -qx '6 3' "$cfg/desk-split" || fail "an unchanged split rewrote the counts"
+grep -qx '12 8' "$cfg/desk-split" || fail "an unchanged split rewrote the counts"
 
 : >"$I3_LOG"
 if bash "$ROOT/bin/up-desk" split 9 0 >/dev/null 2>&1; then
     fail "a monitor was left with no workspace"
 fi
 if bash "$ROOT/bin/up-desk" split 5 5 >/dev/null 2>&1; then
-    fail "a split past 9 was saved"
+    fail "a split that does not add to 20 was saved"
 fi
-grep -qx '6 3' "$cfg/desk-split" || fail "a bad split changed the file: $(cat "$cfg/desk-split")"
+grep -qx '12 8' "$cfg/desk-split" || fail "a bad split changed the file: $(cat "$cfg/desk-split")"
 [ ! -s "$I3_LOG" ] || fail "a bad split talked to i3: $(cat "$I3_LOG")"
 
 : >"$I3_LOG"
-I3_FOCUSED='eDP-1 6' bash "$ROOT/bin/up-desk" split 5 4
-grep -qx '5 4' "$cfg/desk-split" || fail "split 5 4 was not saved: $(cat "$cfg/desk-split")"
-[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 6; move workspace to output eDP-1" ] \
-    || fail "split did not move the focused workspace: $(sed -n '1p' "$I3_LOG")"
-[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 6; move workspace to output eDP-1" ] \
-    || fail "split did not show the focused workspace again: $(sed -n '2p' "$I3_LOG")"
-[ "$(wc -l <"$I3_LOG")" -eq 2 ] || fail "split sent extra commands: $(tr '\n' ' ' <"$I3_LOG")"
+I3_FOCUSED='eDP-1 14' bash "$ROOT/bin/up-desk" split 8 12
+grep -qx '8 12' "$cfg/desk-split" || fail "split 8 12 was not saved: $(cat "$cfg/desk-split")"
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 9; move workspace to output eDP-1" ] \
+    || fail "split did not move workspace 9: $(sed -n '1p' "$I3_LOG")"
+[ "$(sed -n '5p' "$I3_LOG")" = "workspace number 14; move workspace to output eDP-1" ] \
+    || fail "split did not show the focused workspace again: $(sed -n '5p' "$I3_LOG")"
+[ "$(wc -l <"$I3_LOG")" -eq 5 ] || fail "split sent extra commands: $(tr '\n' ' ' <"$I3_LOG")"
 
 rm -f "$cfg/desk-split"
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" switch 6
 grep -qx 'list' "$cfg/desk-mode" || fail "reading single rewrote the mode"
-[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 6; move workspace to output eDP-1" ] \
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 6; move workspace to output HDMI-1" ] \
     || fail "a missing split did not use the even groups: $(tr '\n' ' ' <"$I3_LOG")"
 [ ! -e "$cfg/desk-split" ] || fail "the even split was written: $(cat "$cfg/desk-split")"
 
 printf '4\n' >"$cfg/desk-split"
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" switch 6
-[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 6; move workspace to output eDP-1" ] \
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 6; move workspace to output HDMI-1" ] \
     || fail "a short split was used: $(tr '\n' ' ' <"$I3_LOG")"
 grep -qx '4' "$cfg/desk-split" || fail "a short split was rewritten: $(cat "$cfg/desk-split")"
 
@@ -338,15 +351,17 @@ grep -qx '4' "$cfg/desk-split" || fail "a short split was rewritten: $(cat "$cfg
 I3_FOCUSED='eDP-1 7' bash "$ROOT/bin/up-desk" keep
 [ "$(sed -n '1p' "$I3_LOG")" = "restart" ] \
     || fail "single keep did not reload: $(sed -n '1p' "$I3_LOG")"
-[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 7; move workspace to output eDP-1" ] \
+[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 7; move workspace to output HDMI-1" ] \
     || fail "single keep did not use the focused number: $(sed -n '2p' "$I3_LOG")"
 
 : >"$I3_LOG"
 I3_FOCUSED='eDP-1 12' bash "$ROOT/bin/up-desk" keep
 [ "$(sed -n '1p' "$I3_LOG")" = "restart" ] \
     || fail "single keep did not reload: $(cat "$I3_LOG")"
-[ "$(wc -l <"$I3_LOG")" -eq 1 ] \
-    || fail "single keep placed a number outside 1 through 9: $(tr '\n' ' ' <"$I3_LOG")"
+[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 12; move workspace to output eDP-1" ] \
+    || fail "single keep did not restore workspace 12: $(tr '\n' ' ' <"$I3_LOG")"
+[ "$(wc -l <"$I3_LOG")" -eq 2 ] \
+    || fail "single keep sent extra commands: $(tr '\n' ' ' <"$I3_LOG")"
 
 bash "$ROOT/bin/up-desk" mode separate
 bash "$ROOT/bin/up-desk" name 3 Mail
@@ -360,26 +375,35 @@ if bash "$ROOT/bin/up-desk" name 3 'abcdefghijklmnopqrstuvwxy'; then fail "25 ch
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" name 3 Notes
 [ ! -s "$I3_LOG" ]
+bash "$ROOT/bin/up-desk" name 2 Mail
+bash "$ROOT/bin/up-desk" name 12 Code
+grep -qx '2 Mail' "$cfg/desk-names" || fail "workspace 2 lost its name: $(cat "$cfg/desk-names")"
+grep -qx '12 Code' "$cfg/desk-names" || fail "workspace 12 was not saved: $(cat "$cfg/desk-names")"
+grep -qx '3 Notes' "$cfg/desk-names" || fail "naming 12 rewrote workspace 3: $(cat "$cfg/desk-names")"
+bash "$ROOT/bin/up-desk" name 10 Ten
+grep -qx '10 Ten' "$cfg/desk-names" || fail "workspace 10 was not saved: $(cat "$cfg/desk-names")"
+if bash "$ROOT/bin/up-desk" name 21 Nope >/dev/null 2>&1; then fail "workspace 21 was saved"; fi
+grep -qx '12 Code' "$cfg/desk-names" || fail "a rejected name changed workspace 12: $(cat "$cfg/desk-names")"
+grep -qx '10 Ten' "$cfg/desk-names" || fail "a rejected name cleared workspace 10: $(cat "$cfg/desk-names")"
+bash "$ROOT/bin/up-desk" name 12
+grep -qx '2 Mail' "$cfg/desk-names" || fail "clearing workspace 12 cleared workspace 2: $(cat "$cfg/desk-names")"
+if grep -qx '12 Code' "$cfg/desk-names"; then fail "clearing workspace 12 left the name"; fi
 
 window_at() {
     local id="$1" num="$2"
     grep -qx "$id $num" "$I3_WINDOWS"
 }
 
-# Two screens, Separate, split 5 4. HDMI-1 workspace 6 and eDP-1 workspace 11
-# must stay distinct after the switch to Single.
+# Both modes share workspaces 1 through 20, so a mode switch seats and leaves windows put.
 printf 'separate\n' >"$cfg/desk-mode"
 rm -f "$cfg/desk-split"
 printf 'hdmiwin 6\nedpwin 11\n' >"$I3_WINDOWS"
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" mode single
 grep -qx 'single' "$cfg/desk-mode" || fail "single was not saved"
-window_at edpwin 6 || fail "eDP-1 workspace 11 did not land on 6: $(tr '\n' ' ' <"$I3_WINDOWS")"
-window_at hdmiwin 5 || fail "HDMI-1 workspace 6 did not land on 5: $(tr '\n' ' ' <"$I3_WINDOWS")"
-if window_at hdmiwin 6 || window_at edpwin 5; then
-    fail "the two windows were merged: $(tr '\n' ' ' <"$I3_WINDOWS")"
-fi
-grep -F 'workspace number 6; move workspace to output eDP-1' "$I3_LOG" >/dev/null \
+window_at hdmiwin 6 || fail "mode switch moved the HDMI window: $(tr '\n' ' ' <"$I3_WINDOWS")"
+window_at edpwin 11 || fail "mode switch moved the eDP window: $(tr '\n' ' ' <"$I3_WINDOWS")"
+grep -F 'workspace number 11; move workspace to output eDP-1' "$I3_LOG" >/dev/null \
     || fail "Separate to Single did not seat: $(tr '\n' ' ' <"$I3_LOG")"
 grep -F 'workspace number 1; move workspace to output HDMI-1' "$I3_LOG" >/dev/null \
     || fail "Separate to Single did not seat the primary: $(tr '\n' ' ' <"$I3_LOG")"
@@ -387,14 +411,14 @@ grep -F 'workspace number 1; move workspace to output HDMI-1' "$I3_LOG" >/dev/nu
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" mode single
 [ ! -s "$I3_LOG" ] || fail "the same mode moved windows: $(tr '\n' ' ' <"$I3_LOG")"
-window_at edpwin 6 || fail "the same mode moved the eDP window: $(tr '\n' ' ' <"$I3_WINDOWS")"
-window_at hdmiwin 5 || fail "the same mode moved the HDMI window: $(tr '\n' ' ' <"$I3_WINDOWS")"
+window_at edpwin 11 || fail "the same mode moved the eDP window: $(tr '\n' ' ' <"$I3_WINDOWS")"
+window_at hdmiwin 6 || fail "the same mode moved the HDMI window: $(tr '\n' ' ' <"$I3_WINDOWS")"
 
 printf 'win6 6\n' >"$I3_WINDOWS"
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" mode separate
 grep -qx 'separate' "$cfg/desk-mode" || fail "separate was not saved"
-window_at win6 11 || fail "workspace 6 did not land on eDP-1 workspace 11: $(tr '\n' ' ' <"$I3_WINDOWS")"
+window_at win6 6 || fail "mode switch moved workspace 6: $(tr '\n' ' ' <"$I3_WINDOWS")"
 grep -F 'workspace number 11; move workspace to output eDP-1' "$I3_LOG" >/dev/null \
     || fail "Single to Separate did not seat: $(tr '\n' ' ' <"$I3_LOG")"
 grep -F 'workspace number 1; move workspace to output HDMI-1' "$I3_LOG" >/dev/null \
@@ -408,5 +432,129 @@ I3_ONE=1 bash "$ROOT/bin/up-desk" mode single
 grep -qx 'single' "$cfg/desk-mode" || fail "one-monitor single was not saved"
 [ ! -s "$I3_LOG" ] || fail "one monitor moved or seated: $(tr '\n' ' ' <"$I3_LOG")"
 window_at only 6 || fail "one monitor moved a window: $(tr '\n' ' ' <"$I3_WINDOWS")"
+
+# One monitor owns 1 through 10. Two digits while Super is held make 11 through 20
+# only when that pool exists.
+printf 'single\n' >"$cfg/desk-mode"
+rm -f "$cfg/desk-split" "$cfg/desk-chord"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord 1 switch
+bash "$ROOT/bin/up-desk" chord 1 switch
+bash "$ROOT/bin/up-desk" chord-commit
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 1; move workspace to output HDMI-1" ] \
+    || fail "a held 1 committed 11: $(tr '\n' ' ' <"$I3_LOG")"
+[ "$(wc -l <"$I3_LOG")" -eq 1 ] || fail "a held 1 sent extra commands: $(tr '\n' ' ' <"$I3_LOG")"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord 1 switch
+bash "$ROOT/bin/up-desk" chord-up 1
+bash "$ROOT/bin/up-desk" chord 2 switch
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 12; move workspace to output eDP-1" ] \
+    || fail "1 then 2 did not open workspace 12: $(tr '\n' ' ' <"$I3_LOG")"
+bash "$ROOT/bin/up-desk" chord-commit
+[ "$(wc -l <"$I3_LOG")" -eq 1 ] || fail "releasing Super after 12 switched again: $(tr '\n' ' ' <"$I3_LOG")"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord 1 move
+bash "$ROOT/bin/up-desk" chord-up 1
+bash "$ROOT/bin/up-desk" chord 1 switch
+[ "$(sed -n '1p' "$I3_LOG")" = "move container to workspace number 11" ] \
+    || fail "shift 1 then 1 did not move to 11: $(sed -n '1p' "$I3_LOG")"
+[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 11; move workspace to output eDP-1" ] \
+    || fail "the move did not follow to 11: $(sed -n '2p' "$I3_LOG")"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord 2 switch
+bash "$ROOT/bin/up-desk" chord-up 2
+bash "$ROOT/bin/up-desk" chord 0 switch
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 20; move workspace to output eDP-1" ] \
+    || fail "2 then 0 did not open workspace 20: $(tr '\n' ' ' <"$I3_LOG")"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord 0 switch
+bash "$ROOT/bin/up-desk" chord-commit
+[ ! -s "$I3_LOG" ] || fail "0 alone switched: $(cat "$I3_LOG")"
+
+printf 'separate\n' >"$cfg/desk-mode"
+: >"$I3_LOG"
+I3_FOCUSED='eDP-1 11' bash "$ROOT/bin/up-desk" chord 1 switch
+I3_FOCUSED='eDP-1 11' bash "$ROOT/bin/up-desk" chord-up 1
+I3_FOCUSED='eDP-1 11' bash "$ROOT/bin/up-desk" chord-commit
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 11; move workspace to output eDP-1" ] \
+    || fail "separate 1 on the second screen did not open its chip 1: $(tr '\n' ' ' <"$I3_LOG")"
+
+: >"$I3_LOG"
+I3_FOCUSED='eDP-1 11' bash "$ROOT/bin/up-desk" chord 1 switch
+I3_FOCUSED='eDP-1 11' bash "$ROOT/bin/up-desk" chord-up 1
+I3_FOCUSED='eDP-1 11' bash "$ROOT/bin/up-desk" chord 0 switch
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 20; move workspace to output eDP-1" ] \
+    || fail "separate 10 on the second screen did not open workspace 20: $(tr '\n' ' ' <"$I3_LOG")"
+
+# Mobile sends Super+2 and never the Super key-up. When the two seconds
+# pass, that digit counts on its own.
+printf 'single\n' >"$cfg/desk-mode"
+rm -f "$cfg/desk-split"
+old=$(( $(date +%s) - 3 ))
+printf 'switch\n2\ndown\n%s\n' "$old" >"$cfg/desk-chord"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord-expire "$old"
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 2; move workspace to output HDMI-1" ] \
+    || fail "an expired 2 did not open workspace 2: $(tr '\n' ' ' <"$I3_LOG")"
+[ ! -e "$cfg/desk-chord" ] || fail "an expired chord stayed armed"
+
+printf 'switch\n2\ndown\n%s\n' "$old" >"$cfg/desk-chord"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord-expire "$((old - 1))"
+[ ! -s "$I3_LOG" ] || fail "the wrong expiry stamp switched: $(tr '\n' ' ' <"$I3_LOG")"
+grep -qx 'switch' <(sed -n '1p' "$cfg/desk-chord") || fail "the wrong stamp cleared the chord"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord 5 switch
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 2; move workspace to output HDMI-1" ] \
+    || fail "a later digit dropped the expired 2: $(tr '\n' ' ' <"$I3_LOG")"
+grep -qx '5' <(sed -n '2p' "$cfg/desk-chord") || fail "the digit after an expired 2 was not armed"
+: >"$I3_LOG"
+fresh=$(sed -n '4p' "$cfg/desk-chord")
+set +e
+bash "$ROOT/bin/up-desk" chord-expire "$fresh"
+status=$?
+set -e
+[ "$status" -eq 2 ] || fail "a fresh chord expired early (status $status): $(tr '\n' ' ' <"$I3_LOG")"
+[ ! -s "$I3_LOG" ] || fail "a fresh chord sent a workspace command: $(tr '\n' ' ' <"$I3_LOG")"
+grep -qx '5' <(sed -n '2p' "$cfg/desk-chord") || fail "an early expiry cleared the chord"
+
+printf 'switch\n2\ndown\n%s\n' "$old" >"$cfg/desk-chord"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord 0 switch
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 2; move workspace to output HDMI-1" ] \
+    || fail "an expired 2 followed by 0 became another number: $(tr '\n' ' ' <"$I3_LOG")"
+[ "$(wc -l <"$I3_LOG")" -eq 1 ] || fail "0 after an expired 2 sent extra commands: $(tr '\n' ' ' <"$I3_LOG")"
+[ ! -e "$cfg/desk-chord" ] || fail "0 armed a chord after the expired digit"
+
+printf 'move\n4\nup\n%s\n' "$old" >"$cfg/desk-chord"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" chord 3 switch
+[ "$(sed -n '1p' "$I3_LOG")" = "move container to workspace number 4" ] \
+    || fail "an expired move was dropped: $(sed -n '1p' "$I3_LOG")"
+[ "$(sed -n '2p' "$I3_LOG")" = "workspace number 4; move workspace to output HDMI-1" ] \
+    || fail "an expired move did not follow: $(sed -n '2p' "$I3_LOG")"
+[ "$(wc -l <"$I3_LOG")" -eq 2 ] || fail "the next digit ran before the expired one finished: $(tr '\n' ' ' <"$I3_LOG")"
+grep -qx '3' <(sed -n '2p' "$cfg/desk-chord") || fail "the digit after an expiry was not armed"
+
+printf 'separate\n' >"$cfg/desk-mode"
+printf 'switch\n2\ndown\n%s\n' "$old" >"$cfg/desk-chord"
+: >"$I3_LOG"
+I3_FOCUSED='eDP-1 11' bash "$ROOT/bin/up-desk" chord-expire "$old"
+[ "$(sed -n '1p' "$I3_LOG")" = "workspace number 12; move workspace to output eDP-1" ] \
+    || fail "an expired separate 2 did not open chip 2: $(tr '\n' ' ' <"$I3_LOG")"
+
+sched="$tmp/chord-schedule"
+: >"$sched"
+printf 'single\n' >"$cfg/desk-mode"
+rm -f "$cfg/desk-chord"
+UP_DESK_CHORD_SCHEDULE="$sched" bash "$ROOT/bin/up-desk" chord 2 switch
+UP_DESK_CHORD_SCHEDULE="$sched" bash "$ROOT/bin/up-desk" chord 2 switch
+[ "$(wc -l <"$sched")" -eq 2 ] || fail "holding the digit did not keep the expiry armed: $(wc -l <"$sched")"
+grep -qx "$(sed -n '4p' "$cfg/desk-chord")" "$sched" || fail "the expiry stamp does not match the chord"
 
 echo "desk: OK"

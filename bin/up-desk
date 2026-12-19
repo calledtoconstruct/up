@@ -21,8 +21,29 @@ name_ok() {
     return 0
 }
 
+# The typed number is 1 through 20. Separate treats it as the chip on this screen.
 workspace_ok() {
-    [[ "$1" =~ ^([1-9])$ ]]
+    [[ "$1" =~ ^([1-9]|1[0-9]|20)$ ]]
+}
+
+# A name is stored on the i3 number. 1 through 20, including 10 and 20.
+name_index_ok() {
+    [[ "$1" =~ ^([1-9]|1[0-9]|20)$ ]] || return 1
+    return 0
+}
+
+# One monitor has 10 workspaces. Two or more share 20.
+desk_pool() {
+    local n="${1:-0}"
+    if [[ "$n" -le 1 ]]; then
+        if [[ "$n" -eq 1 ]]; then
+            printf '10\n'
+        else
+            printf '0\n'
+        fi
+        return 0
+    fi
+    printf '20\n'
 }
 
 parse_connected() {
@@ -128,9 +149,9 @@ set_mode() {
     i3_outputs >"$outputs"
     n=$(grep -c . "$outputs" || true)
     rm -f "$outputs"
-    # One monitor maps 1-9 onto 1-9, so that switch moves nothing and does not seat.
+    # One monitor already shows 1 through 10, so that switch does not seat.
+    # Both modes share the same numbers, so windows stay where they are.
     [[ "${n:-0}" -le 1 ]] && return 0
-    migrate_mode_windows "$old" "$mode"
     seat_workspaces
 }
 
@@ -379,17 +400,13 @@ refresh_displays() {
         sleep 0.1
         tries=$((tries + 1))
     done
-    mode=$(read_mode)
     num=$(focused_workspace_number)
-    [[ "$num" =~ ^[0-9]+$ ]] || num=1
-    if [[ "$mode" == "separate" ]]; then
-        k=$(((num - 1) % 10 + 1))
-        [[ "$k" =~ ^[1-9]$ ]] || return 0
-        switch_station "$k" || true
-        return 0
-    fi
-    [[ "$num" =~ ^[1-9]$ ]] || return 0
-    switch_station "$num" || true
+    [[ "$num" =~ ^[0-9]+$ ]] || return 0
+    local outputs
+    outputs=$(mktemp)
+    i3_outputs >"$outputs"
+    switch_single "$num" "$outputs" || true
+    rm -f "$outputs"
 }
 
 commit_layout() {
@@ -552,28 +569,30 @@ focused_output() {
     awk 'NR == 1 { print $1 }' "$file"
 }
 
-# One integer >= 1 per active output, summing to 9.
+# One integer >= 1 per active output, summing to the pool.
 saved_counts_ok() {
-    local n="$1" sum=0 w
+    local n="$1" sum=0 w pool
     shift
     [[ $# -eq "$n" ]] || return 1
+    pool=$(desk_pool "$n")
     for w in "$@"; do
         [[ "$w" =~ ^[1-9][0-9]*$ ]] || return 1
         sum=$((sum + w))
     done
-    [[ "$sum" -eq 9 ]]
+    [[ "$sum" -eq "$pool" ]]
 }
 
-# Base is 9 / n. The first 9 % n outputs get one extra. Past nine outputs,
-# the first nine get one workspace and the rest get none.
+# The pool divided across outputs. The first pool % n outputs get one extra.
+# Past the pool, those outputs get one workspace and the rest get none.
 even_split() {
-    local outputs="$1" dest="$2" n name primary i=0 c base rem
+    local outputs="$1" dest="$2" n name primary i=0 c base rem pool
     n=$(grep -c . "$outputs" || true)
     : >"$dest"
     [[ "$n" -gt 0 ]] || return 0
-    if [[ "$n" -gt 9 ]]; then
+    pool=$(desk_pool "$n")
+    if [[ "$n" -gt "$pool" ]]; then
         while read -r name primary; do
-            if [[ "$i" -lt 9 ]]; then
+            if [[ "$i" -lt "$pool" ]]; then
                 c=1
             else
                 c=0
@@ -583,8 +602,8 @@ even_split() {
         done <"$outputs" >"$dest"
         return 0
     fi
-    base=$((9 / n))
-    rem=$((9 % n))
+    base=$((pool / n))
+    rem=$((pool % n))
     while read -r name primary; do
         if [[ "$i" -lt "$rem" ]]; then
             c=$((base + 1))
@@ -655,16 +674,36 @@ switch_single() {
     rm -f "$split"
 }
 
-# Separate commands only the focused output: index * 10 + station.
-switch_separate() {
-    local k="$1" file="$2" focused="$3" i=0 name primary
-    while read -r name primary; do
-        if [[ "$name" == "$focused" ]] && name_ok "$name"; then
-            i3-msg "workspace number $((i * 10 + k)); move workspace to output ${name}"
-            return 0
+# Prints "i3-number output" for chip k on the focused screen. Chip 1 is that screen's first.
+local_on_focused() {
+    local k="$1" file="$2" split start=1 name count focused
+    [[ "$k" =~ ^[0-9]+$ ]] || return 1
+    focused=$(focused_output "$file")
+    split=$(mktemp)
+    effective_split "$file" "$split"
+    while read -r name count; do
+        [[ "$count" =~ ^[0-9]+$ ]] || count=0
+        if [[ "$name" == "$focused" ]]; then
+            if [[ "$k" -ge 1 && "$k" -le "$count" ]]; then
+                printf '%s %s\n' $((start + k - 1)) "$name"
+                rm -f "$split"
+                return 0
+            fi
+            rm -f "$split"
+            return 1
         fi
-        i=$((i + 1))
-    done <"$file"
+        start=$((start + count))
+    done <"$split"
+    rm -f "$split"
+    return 1
+}
+
+# Separate types the number printed on this screen.
+switch_separate() {
+    local k="$1" file="$2" number output
+    read -r number output < <(local_on_focused "$k" "$file") || return 0
+    [[ -n "${number:-}" && -n "${output:-}" ]] || return 0
+    i3-msg "workspace number ${number}; move workspace to output ${output}"
 }
 
 switch_station() {
@@ -674,8 +713,7 @@ switch_station() {
     file=$(mktemp)
     i3_outputs >"$file"
     if [[ "$mode" == "separate" ]]; then
-        focused=$(focused_output "$file")
-        switch_separate "$k" "$file" "$focused"
+        switch_separate "$k" "$file"
     else
         switch_single "$k" "$file"
     fi
@@ -783,30 +821,10 @@ migrate_mode_windows() {
 seat_workspaces() {
     local mode file focused i=0 name primary n cmd focused_cmd=""
     [[ $# -eq 0 ]] || die "bad seat"
-    mode=$(read_mode)
     file=$(mktemp)
     i3_outputs >"$file"
     focused=$(focused_output "$file")
-    if [[ "$mode" != "separate" ]]; then
-        seat_single "$file" "$focused"
-        rm -f "$file"
-        return 0
-    fi
-    while read -r name primary; do
-        if name_ok "$name"; then
-            n=$((i * 10 + 1))
-            cmd="workspace number ${n}; move workspace to output ${name}"
-            if [[ "$name" == "$focused" ]]; then
-                focused_cmd=$cmd
-            else
-                i3-msg "$cmd"
-            fi
-        fi
-        i=$((i + 1))
-    done <"$file"
-    if [[ -n "$focused_cmd" ]]; then
-        i3-msg "$focused_cmd"
-    fi
+    seat_single "$file" "$focused"
     rm -f "$file"
 }
 
@@ -833,9 +851,10 @@ seat_single() {
     fi
 }
 
-# Separate uses that output's block of nine, or station 1 through 9 on it.
+# A number this screen owns is the i3 workspace. A smaller number is the chip printed on it.
+# Single follows the owner when the number belongs to another screen.
 show_workspace() {
-    local output number mode file index n low high
+    local output number mode file split start=1 name count n="" owned=0
     [[ $# -eq 2 ]] || die "bad show"
     output="$1"
     number="$2"
@@ -843,34 +862,41 @@ show_workspace() {
     [[ "$number" =~ ^([1-9]|[1-9][0-9]|100)$ ]] || die "bad workspace"
     mode=$(read_mode)
     file=$(mktemp)
+    split=$(mktemp)
     i3_outputs >"$file"
-    if ! index=$(output_index "$output" "$file"); then
-        rm -f "$file"
+    if ! output_index "$output" "$file" >/dev/null; then
+        rm -f "$file" "$split"
         die "bad output"
     fi
-    if [[ "$mode" != "separate" ]]; then
+    effective_split "$file" "$split"
+    while read -r name count; do
+        [[ "$count" =~ ^[0-9]+$ ]] || count=0
+        if [[ "$name" == "$output" ]]; then
+            owned=1
+            if [[ "$count" -ge 1 && "$number" -ge "$start" && "$number" -le $((start + count - 1)) ]]; then
+                n=$number
+            elif [[ "$count" -ge 1 && "$number" -ge 1 && "$number" -le "$count" ]]; then
+                n=$((start + number - 1))
+            fi
+            break
+        fi
+        start=$((start + count))
+    done <"$split"
+    rm -f "$split"
+    if [[ -z "$n" && "$mode" != "separate" ]]; then
         show_single "$number" "$file"
         rm -f "$file"
         return 0
     fi
-    low=$((index * 10 + 1))
-    high=$((index * 10 + 9))
-    if [[ "$number" -ge "$low" && "$number" -le "$high" ]]; then
-        n=$number
-    elif [[ "$number" -le 9 ]]; then
-        n=$((index * 10 + number))
-    else
-        rm -f "$file"
-        return 0
-    fi
     rm -f "$file"
+    [[ "$owned" -eq 1 && -n "$n" ]] || return 0
     i3-msg "workspace number ${n}; move workspace to output ${output}"
 }
 
-# Number 1 through 9 goes to the output that owns it.
+# The true number goes to the output that owns it.
 show_single() {
     local number="$1" outputs="$2" split owner
-    [[ "$number" =~ ^[1-9]$ ]] || return 0
+    workspace_ok "$number" || return 0
     split=$(mktemp)
     effective_split "$outputs" "$split"
     if owner=$(owner_of_num "$number" "$split"); then
@@ -964,22 +990,14 @@ carry_window() {
         i3-msg "move ${tile}"
         return 0
     fi
-    if [[ "$mode" == "separate" ]]; then
-        if ! index=$(output_index "$neighbor" "$outputs"); then
-            rm -f "$outputs"
-            return 0
-        fi
-        dest=$((index * 10 + 1))
-    else
-        split=$(mktemp)
-        effective_split "$outputs" "$split"
-        if ! first=$(first_owned "$neighbor" "$split"); then
-            rm -f "$outputs" "$split"
-            return 0
-        fi
-        dest=$first
-        rm -f "$split"
+    split=$(mktemp)
+    effective_split "$outputs" "$split"
+    if ! first=$(first_owned "$neighbor" "$split"); then
+        rm -f "$outputs" "$split"
+        return 0
     fi
+    dest=$first
+    rm -f "$split"
     rm -f "$outputs"
     i3-msg "move container to workspace number ${dest}; workspace number ${dest}; move workspace to output ${neighbor}"
 }
@@ -1008,15 +1026,14 @@ move_station() {
         rm -f "$file"
         return 0
     fi
-    focused=$(focused_output "$file")
-    if ! index=$(output_index "$focused" "$file"); then
+    if ! read -r number output < <(local_on_focused "$k" "$file"); then
         rm -f "$file"
         return 0
     fi
-    number=$((index * 10 + k))
-    i3-msg "move container to workspace number ${number}"
     rm -f "$file"
-    switch_station "$k"
+    [[ -n "${number:-}" && -n "${output:-}" ]] || return 0
+    i3-msg "move container to workspace number ${number}"
+    i3-msg "workspace number ${number}; move workspace to output ${output}"
 }
 
 split_workspaces() {
@@ -1037,7 +1054,7 @@ split_workspaces() {
         fi
         sum=$((sum + c))
     done
-    if [[ "$sum" -ne 9 ]]; then
+    if [[ "$sum" -ne $(desk_pool "$n") ]]; then
         rm -f "$outputs"
         die "bad split"
     fi
@@ -1062,7 +1079,7 @@ split_workspaces() {
     done <"$outputs" >"$new"
     read -r focused_num < <(i3_focused_row) || true
     focused_num=${focused_num##* }
-    for num in 1 2 3 4 5 6 7 8 9; do
+    for ((num = 1; num <= sum; num++)); do
         old_owner=$(owner_of_num "$num" "$old" || true)
         new_owner=$(owner_of_num "$num" "$new" || true)
         if [[ -n "$new_owner" && "$old_owner" != "$new_owner" ]]; then
@@ -1070,7 +1087,7 @@ split_workspaces() {
             changed=1
         fi
     done
-    if [[ "$changed" -eq 1 && "${focused_num:-}" =~ ^[1-9]$ ]]; then
+    if [[ "$changed" -eq 1 && "${focused_num:-}" =~ ^[0-9]+$ ]]; then
         if new_owner=$(owner_of_num "$focused_num" "$new"); then
             i3-msg "workspace number ${focused_num}; move workspace to output ${new_owner}"
         fi
@@ -1082,7 +1099,7 @@ set_name() {
     local num="${1:-}" text="${2-}" dir file tmp line n ok
     ok='^[A-Za-z0-9 -]{1,24}$'
     [[ $# -le 2 ]] || die "bad name"
-    workspace_ok "$num" || die "bad number"
+    name_index_ok "$num" || die "bad number"
     text="${text#"${text%%[! ]*}"}"
     text="${text%"${text##*[! ]}"}"
     if [[ -n "$text" ]]; then
@@ -1095,7 +1112,7 @@ set_name() {
     if [[ -f "$file" ]]; then
         while IFS= read -r line || [[ -n "${line:-}" ]]; do
             n=${line%% *}
-            [[ "$n" =~ ^[1-9]$ ]] || continue
+            name_index_ok "$n" || continue
             [[ "$n" == "$num" ]] && continue
             [[ "$line" == "$n "* ]] || continue
             printf '%s\n' "$line"
@@ -1106,6 +1123,195 @@ set_name() {
     fi
     sort -n -o "$file" "$tmp"
     rm -f "$tmp"
+}
+
+chord_path() {
+    printf '%s/desk-chord\n' "$(desk_dir)"
+}
+
+chord_clear() {
+    rm -f "$(chord_path)"
+}
+
+# One waiter at a time. The child must drop the chord lock fd, or the next
+# key waits until this process exits.
+chord_schedule() {
+    local stamp="$1" dir pidfile old
+    if [[ -n "${UP_DESK_CHORD_SCHEDULE:-}" ]]; then
+        printf '%s\n' "$stamp" >>"$UP_DESK_CHORD_SCHEDULE"
+        return 0
+    fi
+    [[ "${UP_DESK_CHORD_TIMER:-on}" == "off" ]] && return 0
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    pidfile="$dir/desk-chord.pid"
+    if [[ -f "$pidfile" ]]; then
+        old=$(cat "$pidfile" 2>/dev/null || true)
+        if [[ "$old" =~ ^[0-9]+$ ]] && [[ "$old" != "$$" ]]; then
+            kill "$old" 2>/dev/null || true
+        fi
+    fi
+    (
+        exec 9>&-
+        trap '' HUP
+        local remain=2 status
+        while true; do
+            sleep "$remain" || exit 0
+            set +e
+            "$0" chord-expire "$stamp"
+            status=$?
+            set -e
+            [[ "$status" -eq 0 ]] && exit 0
+            [[ "$status" -eq 2 ]] || exit 0
+            remain=0.2
+        done
+    ) </dev/null >/dev/null 2>&1 &
+    echo $! >"$pidfile"
+    disown || true
+}
+
+chord_lock() {
+    local dir
+    [[ "${CHORD_LOCKED:-}" == 1 ]] && return 0
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    exec 9>>"$dir/desk-chord.lock"
+    flock 9
+    CHORD_LOCKED=1
+}
+
+# Sets the chord globals from the file. Age is the caller's decision.
+chord_read() {
+    local file
+    CHORD_ACTION=""
+    CHORD_FIRST=""
+    CHORD_PHASE=""
+    CHORD_STAMP=0
+    file=$(chord_path)
+    [[ -f "$file" ]] || return 1
+    {
+        IFS= read -r CHORD_ACTION || true
+        IFS= read -r CHORD_FIRST || true
+        IFS= read -r CHORD_PHASE || true
+        IFS= read -r CHORD_STAMP || true
+    } <"$file"
+    [[ "$CHORD_ACTION" == "switch" || "$CHORD_ACTION" == "move" ]] || return 1
+    [[ "$CHORD_FIRST" =~ ^[1-9]$ ]] || return 1
+    [[ "$CHORD_PHASE" == "down" || "$CHORD_PHASE" == "up" ]] || return 1
+    [[ "$CHORD_STAMP" =~ ^[0-9]+$ ]] || return 1
+    return 0
+}
+
+chord_store() {
+    local dir file
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    file=$(chord_path)
+    printf '%s\n%s\n%s\n%s\n' "$1" "$2" "$3" "$4" >"$file"
+    chord_schedule "$4"
+}
+
+# The loaded chord counts, then the file is gone so a second waiter no-ops.
+chord_dispatch_loaded() {
+    local act number
+    act=$CHORD_ACTION
+    number=$CHORD_FIRST
+    chord_clear
+    dispatch_typed "$number" "$act"
+}
+
+dispatch_typed() {
+    local number="$1" action="$2"
+    workspace_ok "$number" || return 0
+    if [[ "$action" == "move" ]]; then
+        move_station "$number"
+    else
+        switch_station "$number"
+    fi
+}
+
+# First digit arms a number. A second digit, after the first key is released
+# when it is the same key again, switches or moves immediately. A chord left
+# armed for two seconds counts as that one digit. Mobile never sends Super up.
+chord_digit() {
+    local digit="${1:-}" action="${2:-}" now age
+    [[ "$digit" =~ ^[0-9]$ ]] || die "bad chord"
+    [[ "$action" == "switch" || "$action" == "move" ]] || die "bad chord"
+    now=$(date +%s)
+    chord_lock
+    if chord_read; then
+        age=$((now - CHORD_STAMP))
+        if [[ "$age" -ge 0 && "$age" -lt 2 ]]; then
+            if [[ "$CHORD_PHASE" == "down" && "$CHORD_FIRST" == "$digit" ]]; then
+                chord_store "$CHORD_ACTION" "$CHORD_FIRST" down "$now"
+                return 0
+            fi
+            chord_finish_pair "$digit"
+            return 0
+        fi
+        if [[ "$age" -ge 2 ]]; then
+            chord_dispatch_loaded
+        else
+            chord_clear
+        fi
+    else
+        chord_clear
+    fi
+    [[ "$digit" == "0" ]] && return 0
+    chord_store "$action" "$digit" down "$now"
+}
+
+chord_finish_pair() {
+    local digit="$1" number act
+    number=$((CHORD_FIRST * 10 + digit))
+    act=$CHORD_ACTION
+    chord_clear
+    dispatch_typed "$number" "$act"
+}
+
+chord_up() {
+    local digit="${1:-}" now age
+    [[ "$digit" =~ ^[0-9]$ ]] || return 0
+    now=$(date +%s)
+    chord_lock
+    chord_read || return 0
+    age=$((now - CHORD_STAMP))
+    if [[ "$age" -ge 2 ]]; then
+        chord_dispatch_loaded
+        return 0
+    fi
+    [[ "$age" -ge 0 ]] || return 0
+    if [[ "$CHORD_PHASE" == "down" && "$CHORD_FIRST" == "$digit" ]]; then
+        chord_store "$CHORD_ACTION" "$CHORD_FIRST" up "$now"
+    fi
+}
+
+chord_commit() {
+    local now age
+    now=$(date +%s)
+    chord_lock
+    if ! chord_read; then
+        chord_clear
+        return 0
+    fi
+    age=$((now - CHORD_STAMP))
+    [[ "$age" -ge 0 ]] || return 0
+    chord_dispatch_loaded
+}
+
+# Exit 2 while the chord is still inside the two seconds, so the waiter retries.
+# A matching stamp at two seconds or older commits that one digit.
+chord_expire() {
+    local stamp="${1:-}" now age
+    [[ "$stamp" =~ ^[0-9]+$ ]] || return 0
+    now=$(date +%s)
+    chord_lock
+    chord_read || return 0
+    [[ "$CHORD_STAMP" == "$stamp" ]] || return 0
+    age=$((now - CHORD_STAMP))
+    [[ "$age" -ge 0 ]] || return 0
+    [[ "$age" -ge 2 ]] || return 2
+    chord_dispatch_loaded
 }
 
 cmd="${1:-}"
@@ -1132,5 +1338,9 @@ case "$cmd" in
     show) show_workspace "$@" ;;
     split) split_workspaces "$@" ;;
     name) set_name "$@" ;;
-    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat|show|split|name" ;;
+    chord) chord_digit "$@" ;;
+    chord-up) chord_up "$@" ;;
+    chord-commit) chord_commit "$@" ;;
+    chord-expire) chord_expire "$@" ;;
+    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat|show|split|name|chord" ;;
 esac
