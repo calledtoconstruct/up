@@ -15,9 +15,92 @@ mkdir -p "$tmp/bin" "$tmp/config" "$tmp/home"
 cat >"$tmp/bin/xrandr" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"${XRANDR_LOG:?}"
+state="${XRANDR_STATE:-}"
 if [ "$1" = "--query" ]; then
-    printf '%s\n' 'HDMI-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 510mm x 290mm'
-    printf '%s\n' 'eDP-1 connected 1920x1080+1920+0 (normal left inverted right x axis y axis) 300mm x 170mm'
+    if [ "${XRANDR_LIVE:-}" = "1" ] && [ -n "$state" ] && [ -f "$state" ]; then
+        while read -r name w h x y primary on; do
+            [ -n "${name:-}" ] || continue
+            if [ "$on" = "1" ]; then
+                sx=$x
+                sy=$y
+                [ "$sx" -ge 0 ] && sx="+$sx"
+                [ "$sy" -ge 0 ] && sy="+$sy"
+                if [ "$primary" = "1" ]; then
+                    printf '%s\n' "$name connected primary ${w}x${h}${sx}${sy} (normal left inverted right x axis y axis)"
+                else
+                    printf '%s\n' "$name connected ${w}x${h}${sx}${sy} (normal left inverted right x axis y axis)"
+                fi
+            else
+                printf '%s\n' "$name connected"
+                printf '   %sx%s     60.00 +\n' "$w" "$h"
+            fi
+        done <"$state"
+    else
+        printf '%s\n' 'HDMI-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 510mm x 290mm'
+        if [ "${XRANDR_ONE:-}" = "1" ]; then
+            :
+        elif [ "${XRANDR_EDP_OFF:-}" = "1" ]; then
+            printf '%s\n' 'eDP-1 connected'
+            printf '%s\n' '   1920x1080     60.00 +'
+        else
+            printf '%s\n' 'eDP-1 connected 1920x1080+1920+0 (normal left inverted right x axis y axis) 300mm x 170mm'
+        fi
+    fi
+    exit 0
+fi
+if [ "${XRANDR_LIVE:-}" = "1" ] && [ -n "$state" ] && [ -f "$state" ]; then
+    tmpstate=$(mktemp)
+    cp "$state" "$tmpstate"
+    while [ "$#" -gt 0 ]; do
+        if [ "$1" = "--output" ]; then
+            shift
+            name="${1:-}"
+            shift || true
+            on=""
+            pos=""
+            rel=""
+            relname=""
+            while [ "$#" -gt 0 ]; do
+                case "$1" in
+                    --output) break ;;
+                    --off) on=0; shift ;;
+                    --auto) on=1; shift ;;
+                    --pos) shift; pos="${1:-}"; shift || true ;;
+                    --right-of) shift; rel=right; relname="${1:-}"; shift || true ;;
+                    --same-as) shift; rel=same; relname="${1:-}"; shift || true ;;
+                    --primary) shift ;;
+                    *) shift ;;
+                esac
+            done
+            if [ -n "$relname" ]; then
+                ref=$(awk -v n="$relname" '$1 == n { print $2, $4, $5; exit }' "$tmpstate")
+                rw=${ref%% *}
+                rest=${ref#* }
+                rx=${rest%% *}
+                ry=${rest#* }
+                if [ "$rel" = "right" ]; then
+                    pos="$((rx + rw))x${ry}"
+                else
+                    pos="${rx}x${ry}"
+                fi
+            fi
+            awk -v n="$name" -v on="$on" -v pos="$pos" '
+                $1 == n {
+                    if (on != "") $7 = on
+                    if (pos != "") {
+                        split(pos, a, "x")
+                        $4 = a[1]
+                        $5 = a[2]
+                    }
+                }
+                { print }
+            ' "$tmpstate" >"$tmpstate.next"
+            mv "$tmpstate.next" "$tmpstate"
+            continue
+        fi
+        shift
+    done
+    mv "$tmpstate" "$state"
 fi
 exit 0
 EOF
@@ -556,5 +639,489 @@ UP_DESK_CHORD_SCHEDULE="$sched" bash "$ROOT/bin/up-desk" chord 2 switch
 UP_DESK_CHORD_SCHEDULE="$sched" bash "$ROOT/bin/up-desk" chord 2 switch
 [ "$(wc -l <"$sched")" -eq 2 ] || fail "holding the digit did not keep the expiry armed: $(wc -l <"$sched")"
 grep -qx "$(sed -n '4p' "$cfg/desk-chord")" "$sched" || fail "the expiry stamp does not match the chord"
+
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" disable eDP-1
+# after disable, later query checks may set XRANDR_EDP_OFF=1
+grep -F -- '--output eDP-1 --off' "$XRANDR_LOG" >/dev/null \
+    || fail "disable did not turn eDP-1 off: $(tr '\n' ' ' <"$XRANDR_LOG")"
+grep -qx 'eDP-1 e off' "$cfg/desk-cells" \
+    || fail "disable did not remember eDP-1's cell: $(cat "$cfg/desk-cells")"
+
+: >"$XRANDR_LOG"
+XRANDR_EDP_OFF=1 bash "$ROOT/bin/up-desk" place eDP-1 n
+grep -F -- '--output eDP-1 --auto' "$XRANDR_LOG" && fail "moving an off screen turned it on"
+grep -qx 'eDP-1 n off' "$cfg/desk-cells" \
+    || fail "moving an off screen did not free its old cell: $(cat "$cfg/desk-cells")"
+
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" revert
+grep -F -- '--output eDP-1 --auto' "$XRANDR_LOG" >/dev/null \
+    || fail "revert did not turn eDP-1 back on: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+: >"$XRANDR_LOG"
+if ! XRANDR_ONE=1 bash "$ROOT/bin/up-desk" disable HDMI-1; then
+    fail "disabling the last screen did not exit 0"
+fi
+grep -F -- '--off' "$XRANDR_LOG" && fail "the last screen was turned off: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" place eDP-1 nw
+grep -F -- '--output eDP-1 --pos -1920x-1080' "$XRANDR_LOG" >/dev/null \
+    || fail "nw did not move eDP-1: $(tr '\n' ' ' <"$XRANDR_LOG")"
+grep -F -- '--output HDMI-1 --pos 0x0' "$XRANDR_LOG" >/dev/null \
+    || fail "nw moved the other screen: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+live_cells() {
+    python3 -c '
+import re, subprocess
+query = subprocess.check_output(["xrandr", "--query"], text=True)
+on = []
+for line in query.splitlines():
+    match = re.match(r"^(\S+) connected(?: primary)? (\d+)x(\d+)([+-]\d+)([+-]\d+)", line)
+    if match:
+        on.append((match.group(1), int(match.group(2)), int(match.group(3)), int(match.group(4)), int(match.group(5))))
+cells = []
+if on:
+    minx = min(x for _, _, _, x, _ in on)
+    miny = min(y for _, _, _, _, y in on)
+    maxr = max(x + w for _, w, _, x, _ in on)
+    maxb = max(y + h for _, _, h, _, y in on)
+    bw = max(maxr - minx, 1)
+    bh = max(maxb - miny, 1)
+    for name, w, h, x, y in on:
+        cx = x + w // 2
+        cy = y + h // 2
+        col = "w" if (cx - minx) * 3 < bw else ("e" if (cx - minx) * 3 >= bw * 2 else "")
+        row = "n" if (cy - miny) * 3 < bh else ("s" if (cy - miny) * 3 >= bh * 2 else "")
+        cells.append("%s=%s" % (name, (row + col) or "c"))
+print(" ".join(cells))
+'
+}
+
+# A uniquified label is not the live cell. Stored cells must match the
+# cell each on screen's live center occupies, and two names must not share a cell.
+live_cells_unique() {
+    local live="$1" cells
+    cells=$(printf '%s\n' "$live" | tr ' ' '\n' | awk -F= 'NF == 2 { print $2 }' | sort)
+    [ -n "$cells" ] || fail "live cells were empty"
+    [ "$(printf '%s\n' "$cells" | uniq | wc -l)" -eq "$(printf '%s\n' "$cells" | wc -l)" ] \
+        || fail "two live names share a cell: $live"
+}
+
+unique_desk_cells() {
+    local cells
+    cells=$(awk '{ print $2 }' "$cfg/desk-cells" | sort)
+    [ "$(printf '%s\n' "$cells" | uniq | wc -l)" -eq "$(printf '%s\n' "$cells" | wc -l)" ] \
+        || fail "two names share a cell: $(tr '\n' ' ' <"$cfg/desk-cells")"
+}
+
+desk_matches_live() {
+    local live="$1" name cell
+    for name in HDMI-1 eDP-1 DP-1; do
+        cell=$(awk -v n="$name" '$1 == n { print $2; exit }' "$cfg/desk-cells")
+        case " $live " in
+            *" ${name}="*) ;;
+            *) continue ;;
+        esac
+        case " $live " in
+            *" ${name}=${cell} "*) ;;
+            *) fail "desk-cells does not match live $name=$cell: live=$live cells=$(tr '\n' ' ' <"$cfg/desk-cells")" ;;
+        esac
+    done
+}
+
+export XRANDR_STATE="$tmp/xrandr.state"
+printf '%s\n' 'HDMI-1 1920 1080 0 0 1 1' 'eDP-1 1920 1080 1920 0 0 1' >"$XRANDR_STATE"
+export XRANDR_LIVE=1
+
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" place eDP-1 c
+live=$(live_cells)
+case " $live " in
+    *" eDP-1=c "*) ;;
+    *) fail "place c did not leave eDP-1 in cell c: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+esac
+case " $live " in
+    *" HDMI-1=c "*) fail "place c put both screens in c: $live" ;;
+esac
+live_cells_unique "$live"
+desk_matches_live "$live"
+unique_desk_cells
+
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" disable eDP-1
+unique_desk_cells
+grep -qx 'HDMI-1 c on' "$cfg/desk-cells" \
+    || fail "lone HDMI-1 did not take the cell that matches its geometry: $(cat "$cfg/desk-cells")"
+# The off screen cannot share c with the lone on screen. Put it back in c, then enable.
+bash "$ROOT/bin/up-desk" place eDP-1 c
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" enable eDP-1
+live=$(live_cells)
+case " $live " in
+    *" eDP-1=c "*) ;;
+    *) fail "enable did not return eDP-1 in cell c: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+esac
+live_cells_unique "$live"
+desk_matches_live "$live"
+unique_desk_cells
+grep -F -- '--output eDP-1 --auto --pos 0x0' "$XRANDR_LOG" && fail "enable stacked the c screen on the other layout: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+printf '%s\n' 'HDMI-1 1920 1080 0 0 1 1' 'eDP-1 1280 720 1920 0 0 1' >"$XRANDR_STATE"
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" place eDP-1 n
+live=$(live_cells)
+case " $live " in
+    *" eDP-1=n "*) ;;
+    *) fail "fitting place n did not leave the 1280x720 screen in cell n: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+esac
+live_cells_unique "$live"
+desk_matches_live "$live"
+unique_desk_cells
+[ ! -e "$cfg/desk-place-error" ] || fail "a fitting place left desk-place-error: $(cat "$cfg/desk-place-error")"
+
+printf '%s\n' 'HDMI-1 1920 1080 0 0 1 1' 'eDP-1 1280 720 1920 0 0 1' >"$XRANDR_STATE"
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" place HDMI-1 c
+live=$(live_cells)
+case " $live " in
+    *" HDMI-1=c "*) ;;
+    *) fail "place c did not leave the larger HDMI-1 in cell c: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+esac
+live_cells_unique "$live"
+desk_matches_live "$live"
+unique_desk_cells
+
+bash "$ROOT/bin/up-desk" keep
+printf '%s\n' 'HDMI-1 1920 1080 0 0 1 1' 'eDP-1 1280 720 1920 0 0 1' >"$XRANDR_STATE"
+bash "$ROOT/bin/up-desk" place eDP-1 e >/dev/null
+bash "$ROOT/bin/up-desk" keep
+before_query=$(xrandr --query)
+before_cells=$(cat "$cfg/desk-cells")
+: >"$XRANDR_LOG"
+if bash "$ROOT/bin/up-desk" place eDP-1 c; then
+    fail "unequal place c should reject when eDP-1 cannot fit in c"
+fi
+[ "$(xrandr --query)" = "$before_query" ] \
+    || fail "rejected place changed geometry: $(xrandr --query | tr '\n' ' ')"
+[ "$(cat "$cfg/desk-cells")" = "$before_cells" ] \
+    || fail "rejected place changed desk-cells: $(tr '\n' ' ' <"$cfg/desk-cells")"
+[ -s "$cfg/desk-place-error" ] || fail "rejected place did not write desk-place-error"
+[ "$(wc -l <"$cfg/desk-place-error")" -eq 1 ] \
+    || fail "desk-place-error is not one line: $(tr '\n' ' ' <"$cfg/desk-place-error")"
+[ ! -e "$cfg/desk-revert" ] || fail "rejected place started a layout preview"
+grep -F -- '--pos' "$XRANDR_LOG" && fail "rejected place wrote a position: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+printf '%s\n' 'HDMI-1 1920 1080 0 0 1 1' 'eDP-1 1280 720 1920 0 0 1' >"$XRANDR_STATE"
+bash "$ROOT/bin/up-desk" keep
+before_query=$(xrandr --query)
+before_cells=$(cat "$cfg/desk-cells")
+: >"$XRANDR_LOG"
+if bash "$ROOT/bin/up-desk" commit "place eDP-1 n place eDP-1 c"; then
+    fail "commit should reject when the second place cannot fit"
+fi
+[ "$(xrandr --query)" = "$before_query" ] \
+    || fail "partial commit changed geometry: $(xrandr --query | tr '\n' ' ')"
+[ "$(cat "$cfg/desk-cells")" = "$before_cells" ] \
+    || fail "partial commit changed desk-cells: $(tr '\n' ' ' <"$cfg/desk-cells")"
+[ -s "$cfg/desk-place-error" ] || fail "partial commit did not leave desk-place-error"
+grep -F 'eDP-1 cannot fit in c' "$cfg/desk-place-error" >/dev/null \
+    || fail "partial commit lost the rejection line: $(tr '\n' ' ' <"$cfg/desk-place-error")"
+
+printf '%s\n' 'HDMI-1 1920 1080 0 0 1 1' 'eDP-1 1920 1080 1920 0 0 1' >"$XRANDR_STATE"
+bash "$ROOT/bin/up-desk" keep
+printf 'HDMI-1 n on\neDP-1 s on\n' >"$cfg/desk-cells"
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" role extend
+live=$(live_cells)
+desk_matches_live "$live"
+unique_desk_cells
+if grep -qx 'HDMI-1 n on' "$cfg/desk-cells" || grep -qx 'eDP-1 s on' "$cfg/desk-cells"; then
+    fail "extend left stale desk-cells: $(tr '\n' ' ' <"$cfg/desk-cells")"
+fi
+
+printf 'HDMI-1 n on\neDP-1 s on\n' >"$cfg/desk-cells"
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" role mirror HDMI-1
+live=$(live_cells)
+desk_matches_live "$live"
+if grep -qx 'HDMI-1 n on' "$cfg/desk-cells" || grep -qx 'eDP-1 s on' "$cfg/desk-cells"; then
+    fail "mirror left stale desk-cells: $(tr '\n' ' ' <"$cfg/desk-cells")"
+fi
+bash "$ROOT/bin/up-desk" keep
+
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" place eDP-1 n
+live=$(live_cells)
+case " $live " in
+    *" eDP-1=n "*) ;;
+    *) fail "place after a rejection did not leave eDP-1 in cell n: $live" ;;
+esac
+live_cells_unique "$live"
+desk_matches_live "$live"
+unique_desk_cells
+[ ! -e "$cfg/desk-place-error" ] || fail "a later successful place left desk-place-error: $(cat "$cfg/desk-place-error")"
+
+# An off screen has no geometry, so enable uses the 1920x1080 fallback.
+# Beside 2560x1440 that fallback still cannot occupy unique cell c.
+printf '%s\n' 'HDMI-1 2560 1440 0 0 1 1' 'eDP-1 1920 1080 2560 0 0 0' >"$XRANDR_STATE"
+printf 'HDMI-1 c on\neDP-1 c off\n' >"$cfg/desk-cells"
+before_cells=$(cat "$cfg/desk-cells")
+: >"$XRANDR_LOG"
+if bash "$ROOT/bin/up-desk" enable eDP-1; then
+    fail "enable should reject when eDP-1 cannot fit in saved cell c"
+fi
+xrandr --query | grep -F 'eDP-1 connected 1920x1080' && fail "rejected enable turned eDP-1 on: $(xrandr --query | tr '\n' ' ')"
+[ "$(cat "$cfg/desk-cells")" = "$before_cells" ] \
+    || fail "rejected enable changed desk-cells: $(tr '\n' ' ' <"$cfg/desk-cells")"
+[ -s "$cfg/desk-place-error" ] || fail "rejected enable did not write desk-place-error"
+grep -F -- '--auto' "$XRANDR_LOG" && fail "rejected enable wrote --auto: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+printf '%s\n' 'HDMI-1 2560 1440 0 0 1 1' 'eDP-1 1920 1080 2560 0 0 1' >"$XRANDR_STATE"
+bash "$ROOT/bin/up-desk" keep
+before_query=$(xrandr --query)
+before_cells=$(cat "$cfg/desk-cells")
+if bash "$ROOT/bin/up-desk" place eDP-1 c; then
+    fail "unequal place c should reject beside 2560x1440"
+fi
+[ "$(xrandr --query)" = "$before_query" ] \
+    || fail "rejected 2560 place changed geometry: $(xrandr --query | tr '\n' ' ')"
+[ "$(cat "$cfg/desk-cells")" = "$before_cells" ] \
+    || fail "rejected 2560 place changed desk-cells: $(tr '\n' ' ' <"$cfg/desk-cells")"
+[ -s "$cfg/desk-place-error" ] || fail "rejected 2560 place did not write desk-place-error"
+
+printf '%s\n' 'HDMI-1 2560 1440 0 0 1 1' 'eDP-1 1920 1080 2560 0 0 1' >"$XRANDR_STATE"
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" place HDMI-1 c
+live=$(live_cells)
+case " $live " in
+    *" HDMI-1=c "*) ;;
+    *) fail "place c did not leave HDMI-1 in cell c beside 1920x1080: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+esac
+live_cells_unique "$live"
+desk_matches_live "$live"
+unique_desk_cells
+[ ! -e "$cfg/desk-place-error" ] || fail "fitting HDMI-1 place left desk-place-error: $(cat "$cfg/desk-place-error")"
+
+# A larger screen beside a smaller one can miss the clicked cell on a flush
+# place, while a nearby alignment still puts that screen in the cell.
+assert_large_place() {
+    local cell="$1" live
+    printf '%s\n' 'HDMI-1 2560 1440 0 0 1 1' 'eDP-1 1280 720 2560 0 0 1' >"$XRANDR_STATE"
+    bash "$ROOT/bin/up-desk" keep >/dev/null
+    : >"$XRANDR_LOG"
+    if ! bash "$ROOT/bin/up-desk" place HDMI-1 "$cell"; then
+        fail "place HDMI-1 $cell was rejected even though a nearby alignment fits: $(tr '\n' ' ' <"$XRANDR_LOG")"
+    fi
+    live=$(live_cells)
+    case " $live " in
+        *" HDMI-1=${cell} "*) ;;
+        *) fail "place HDMI-1 $cell did not leave the 2560x1440 screen in cell $cell: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+    esac
+    live_cells_unique "$live"
+    desk_matches_live "$live"
+    unique_desk_cells
+    [ ! -e "$cfg/desk-place-error" ] || fail "fitting HDMI-1 $cell left desk-place-error: $(cat "$cfg/desk-place-error")"
+}
+
+assert_large_place n
+assert_large_place w
+assert_large_place nw
+assert_large_place ne
+assert_large_place sw
+assert_large_place e
+assert_large_place s
+assert_large_place se
+
+# Enable must fit with the off screen's real size, then return that screen
+# in the saved cell. A 1920x1080 fallback can sit in n while 2560x1440 does not.
+bash "$ROOT/bin/up-desk" keep >/dev/null
+printf '%s\n' 'HDMI-1 2560 1440 0 0 1 0' 'eDP-1 1280 720 2560 0 0 1' >"$XRANDR_STATE"
+printf 'HDMI-1 n off\neDP-1 c on\n' >"$cfg/desk-cells"
+: >"$XRANDR_LOG"
+if ! bash "$ROOT/bin/up-desk" enable HDMI-1; then
+    fail "enable HDMI-1 into n was rejected even though the real 2560x1440 size can fit: $(tr '\n' ' ' <"$XRANDR_LOG")"
+fi
+live=$(live_cells)
+case " $live " in
+    *" HDMI-1=n "*) ;;
+    *) fail "enable fitted with a fallback size and returned HDMI-1 in a different cell: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+esac
+live_cells_unique "$live"
+desk_matches_live "$live"
+unique_desk_cells
+grep -F -- '--output HDMI-1 --auto' "$XRANDR_LOG" >/dev/null \
+    || fail "enable did not turn HDMI-1 on: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+# Real 1280x720 cannot occupy unique cell c beside 1920x1080. A 1920x1080
+# fallback would accept that enable and then restore the smaller screen.
+bash "$ROOT/bin/up-desk" keep >/dev/null
+printf '%s\n' 'HDMI-1 1920 1080 0 0 1 1' 'eDP-1 1280 720 1920 0 0 0' >"$XRANDR_STATE"
+printf 'HDMI-1 w on\neDP-1 c off\n' >"$cfg/desk-cells"
+before_cells=$(cat "$cfg/desk-cells")
+: >"$XRANDR_LOG"
+if bash "$ROOT/bin/up-desk" enable eDP-1; then
+    fail "enable fitted eDP-1 with a fallback size instead of the real 1280x720 size"
+fi
+xrandr --query | grep -F 'eDP-1 connected 1280x720' && fail "rejected real-size enable turned eDP-1 on: $(xrandr --query | tr '\n' ' ')"
+[ "$(cat "$cfg/desk-cells")" = "$before_cells" ] \
+    || fail "rejected real-size enable changed desk-cells: $(tr '\n' ' ' <"$cfg/desk-cells")"
+[ -s "$cfg/desk-place-error" ] || fail "rejected real-size enable did not write desk-place-error"
+grep -F -- '--auto' "$XRANDR_LOG" && fail "rejected real-size enable wrote --auto: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+# HDMI-1 3840x2160 beside eDP-1 1366x768 misses the 128-pixel nearby
+# search. A fitting move must use a close alignment, not the first hit
+# on the far edge of the padded board.
+hdmi_place_pos() {
+    local line pos
+    line=$(grep -F -- '--output HDMI-1 --pos' "$XRANDR_LOG" | tail -n1 || true)
+    [ -n "$line" ] || fail "HDMI-1 place wrote no --pos: $(tr '\n' ' ' <"$XRANDR_LOG")"
+    pos=${line#*--output HDMI-1 --pos }
+    pos=${pos%% *}
+    printf '%s\n' "$pos"
+}
+
+assert_close_4k_place() {
+    local cell="$1" live pos x y
+    printf '%s\n' 'HDMI-1 3840 2160 0 0 1 1' 'eDP-1 1366 768 3840 0 0 1' >"$XRANDR_STATE"
+    bash "$ROOT/bin/up-desk" keep >/dev/null
+    : >"$XRANDR_LOG"
+    if ! bash "$ROOT/bin/up-desk" place HDMI-1 "$cell"; then
+        fail "place HDMI-1 $cell was rejected even though a closer 4K alignment fits: $(tr '\n' ' ' <"$XRANDR_LOG")"
+    fi
+    live=$(live_cells)
+    case " $live " in
+        *" HDMI-1=${cell} "*) ;;
+        *) fail "place HDMI-1 $cell did not leave the 3840x2160 screen in cell $cell: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+    esac
+    live_cells_unique "$live"
+    desk_matches_live "$live"
+    unique_desk_cells
+    [ ! -e "$cfg/desk-place-error" ] || fail "fitting 4K HDMI-1 $cell left desk-place-error: $(cat "$cfg/desk-place-error")"
+    pos=$(hdmi_place_pos)
+    x=${pos%x*}
+    y=${pos##*x}
+    # Far-edge search starts at x=-3840, y=-4320 for this pair. Closer
+    # fits exist at 2603,-2473 for n and -555,-696 for w.
+    if [ "$cell" = n ] && [ "$y" -eq -4320 ]; then
+        fail "place HDMI-1 n used the far edge of the search while a closer fit exists: --pos $pos"
+    fi
+    if [ "$cell" = w ] && [ "$x" -eq -3840 ]; then
+        fail "place HDMI-1 w used the far edge of the search while a closer fit exists: --pos $pos"
+    fi
+}
+
+assert_close_4k_place n
+assert_close_4k_place w
+
+bash "$ROOT/bin/up-desk" keep >/dev/null
+printf '%s\n' 'HDMI-1 3840 2160 0 0 1 0' 'eDP-1 1366 768 3840 0 0 1' >"$XRANDR_STATE"
+printf 'HDMI-1 n off\neDP-1 c on\n' >"$cfg/desk-cells"
+: >"$XRANDR_LOG"
+if ! bash "$ROOT/bin/up-desk" enable HDMI-1; then
+    fail "enable HDMI-1 into n was rejected even though the real 3840x2160 size can fit: $(tr '\n' ' ' <"$XRANDR_LOG")"
+fi
+live=$(live_cells)
+case " $live " in
+    *" HDMI-1=n "*) ;;
+    *) fail "enable did not return the 3840x2160 screen in cell n: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+esac
+live_cells_unique "$live"
+desk_matches_live "$live"
+unique_desk_cells
+pos=$(grep -F -- '--output HDMI-1 --auto --pos' "$XRANDR_LOG" | tail -n1 || true)
+[ -n "$pos" ] || fail "enable did not turn HDMI-1 on: $(tr '\n' ' ' <"$XRANDR_LOG")"
+pos=${pos#*--output HDMI-1 --auto --pos }
+pos=${pos%% *}
+y=${pos##*x}
+[ "$y" -ne -4320 ] || fail "enable HDMI-1 into n used the far edge of the search while a closer fit exists: --pos $pos"
+
+# Three screens on. A fitting place must finish in a few seconds and keep
+# the closest alignment that puts the moved screen in the clicked cell.
+printf '%s\n' 'HDMI-1 2560 1440 0 0 1 1' 'eDP-1 400 300 2560 0 0 1' 'DP-1 400 300 2960 0 0 1' >"$XRANDR_STATE"
+query=$(xrandr --query)
+printf '%s\n' "$query" | grep -F 'HDMI-1 connected' >/dev/null \
+    || fail "fake xrandr did not list HDMI-1 for the three-screen place: $(printf '%s' "$query" | tr '\n' ' ')"
+printf '%s\n' "$query" | grep -F 'eDP-1 connected' >/dev/null \
+    || fail "fake xrandr did not list eDP-1 for the three-screen place: $(printf '%s' "$query" | tr '\n' ' ')"
+printf '%s\n' "$query" | grep -F 'DP-1 connected' >/dev/null \
+    || fail "fake xrandr did not list DP-1 for the three-screen place: $(printf '%s' "$query" | tr '\n' ' ')"
+bash "$ROOT/bin/up-desk" keep >/dev/null
+: >"$XRANDR_LOG"
+set +e
+timeout 5 bash "$ROOT/bin/up-desk" place HDMI-1 n
+place_status=$?
+set -e
+if [ "$place_status" -eq 124 ]; then
+    fail "fitting three-screen place HDMI-1 n took more than a few seconds"
+fi
+if [ "$place_status" -ne 0 ]; then
+    fail "fitting three-screen place HDMI-1 n was rejected: $(tr '\n' ' ' <"$XRANDR_LOG")"
+fi
+live=$(live_cells)
+case " $live " in
+    *" HDMI-1=n "*) ;;
+    *) fail "three-screen place HDMI-1 n did not leave HDMI-1 in cell n: $live query=$(xrandr --query | tr '\n' ' ')" ;;
+esac
+live_cells_unique "$live"
+desk_matches_live "$live"
+unique_desk_cells
+[ ! -e "$cfg/desk-place-error" ] || fail "fitting three-screen HDMI-1 n left desk-place-error: $(cat "$cfg/desk-place-error")"
+pos=$(hdmi_place_pos)
+x=${pos%x*}
+y=${pos##*x}
+# The padded-board far edge for this layout is not the closest n fit.
+if [ "$y" -le -2880 ]; then
+    fail "three-screen place HDMI-1 n used the far edge of the search while a closer fit exists: --pos $pos"
+fi
+
+unset XRANDR_LIVE
+
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" disable eDP-1
+: >"$XRANDR_LOG"
+XRANDR_EDP_OFF=1 bash "$ROOT/bin/up-desk" enable eDP-1
+grep -F -- '--output eDP-1 --auto' "$XRANDR_LOG" >/dev/null \
+    || fail "enable did not turn eDP-1 on: $(tr '\n' ' ' <"$XRANDR_LOG")"
+grep -F -- '--pos 1920x0' "$XRANDR_LOG" >/dev/null \
+    || fail "enable did not return eDP-1 to its cell: $(tr '\n' ' ' <"$XRANDR_LOG")"
+grep -qx 'eDP-1 e on' "$cfg/desk-cells" \
+    || fail "enable did not mark eDP-1 on: $(cat "$cfg/desk-cells")"
+
+bash "$ROOT/bin/up-desk" keep
+[ ! -e "$cfg/desk-revert" ] || fail "keep left the preview layout"
+[ ! -e "$cfg/desk-revert-cells" ] || fail "keep left the preview cells"
+
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" commit "disable eDP-1"
+grep -F -- '--output eDP-1 --off' "$XRANDR_LOG" >/dev/null \
+    || fail "commit did not disable eDP-1: $(tr '\n' ' ' <"$XRANDR_LOG")"
+grep -qx 'eDP-1 e off' "$cfg/desk-cells" \
+    || fail "commit disable did not remember the cell: $(cat "$cfg/desk-cells")"
+
+: >"$XRANDR_LOG"
+XRANDR_EDP_OFF=1 bash "$ROOT/bin/up-desk" commit "enable eDP-1"
+grep -F -- '--output eDP-1 --auto' "$XRANDR_LOG" >/dev/null \
+    || fail "commit did not enable eDP-1: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+: >"$XRANDR_LOG"
+bash "$ROOT/bin/up-desk" commit "place eDP-1 nw"
+grep -F -- '--output eDP-1 --pos -1920x-1080' "$XRANDR_LOG" >/dev/null \
+    || fail "commit did not place eDP-1 at nw: $(tr '\n' ' ' <"$XRANDR_LOG")"
+
+if bash "$ROOT/bin/up-desk" disable --bad >/dev/null 2>&1; then
+    fail "disable accepted a bad name"
+fi
+if bash "$ROOT/bin/up-desk" enable --bad >/dev/null 2>&1; then
+    fail "enable accepted a bad name"
+fi
+if bash "$ROOT/bin/up-desk" place eDP-1 zz >/dev/null 2>&1; then
+    fail "place accepted a bad cell"
+fi
+
+usage=$(bash "$ROOT/bin/up-desk" 2>&1 || true)
+grep -F 'disable' <<<"$usage" >/dev/null || fail "usage does not mention disable"
+grep -F 'enable' <<<"$usage" >/dev/null || fail "usage does not mention enable"
 
 echo "desk: OK"

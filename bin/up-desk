@@ -73,6 +73,736 @@ read_screens() {
     xrandr --query | parse_connected
 }
 
+# Connected screens, including one that is connected with no geometry.
+# An off screen keeps the preferred mode size so enable can fit the real screen.
+parse_all_connected() {
+    local line name w h x y primary
+    local pending_name="" pending_primary=0 pending_w=0 pending_h=0 pending_pref=0
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^([A-Za-z0-9._+-]+)[[:space:]]+connected([[:space:]]+primary)?[[:space:]]+([0-9]+)x([0-9]+)([+-][0-9]+)([+-][0-9]+) ]]; then
+            if [[ -n "$pending_name" ]]; then
+                printf '%s %s %s 0 0 %s 0\n' "$pending_name" "$pending_w" "$pending_h" "$pending_primary"
+                pending_name=""
+            fi
+            name="${BASH_REMATCH[1]}"
+            primary="${BASH_REMATCH[2]:-}"
+            w="${BASH_REMATCH[3]}"
+            h="${BASH_REMATCH[4]}"
+            x="${BASH_REMATCH[5]}"
+            y="${BASH_REMATCH[6]}"
+            name_ok "$name" || continue
+            x="${x#+}"
+            y="${y#+}"
+            if [[ "$primary" == *primary* ]]; then
+                primary=1
+            else
+                primary=0
+            fi
+            printf '%s %s %s %s %s %s 1\n' "$name" "$w" "$h" "$x" "$y" "$primary"
+            continue
+        fi
+        if [[ "$line" =~ ^([A-Za-z0-9._+-]+)[[:space:]]+connected([[:space:]]+primary)?([[:space:]]|$) ]]; then
+            if [[ -n "$pending_name" ]]; then
+                printf '%s %s %s 0 0 %s 0\n' "$pending_name" "$pending_w" "$pending_h" "$pending_primary"
+            fi
+            name="${BASH_REMATCH[1]}"
+            primary="${BASH_REMATCH[2]:-}"
+            name_ok "$name" || continue
+            pending_name="$name"
+            if [[ "$primary" == *primary* ]]; then
+                pending_primary=1
+            else
+                pending_primary=0
+            fi
+            pending_w=0
+            pending_h=0
+            pending_pref=0
+            continue
+        fi
+        if [[ -n "$pending_name" && "$line" =~ ^[[:space:]]+([0-9]+)x([0-9]+) ]]; then
+            w="${BASH_REMATCH[1]}"
+            h="${BASH_REMATCH[2]}"
+            if [[ "$pending_w" -eq 0 || ( "$pending_pref" -eq 0 && "$line" == *+* ) ]]; then
+                pending_w=$w
+                pending_h=$h
+                [[ "$line" == *+* ]] && pending_pref=1
+            fi
+            continue
+        fi
+        if [[ -n "$pending_name" && "$line" =~ ^[A-Za-z0-9._+-]+[[:space:]] ]]; then
+            printf '%s %s %s 0 0 %s 0\n' "$pending_name" "$pending_w" "$pending_h" "$pending_primary"
+            pending_name=""
+        fi
+    done
+    if [[ -n "$pending_name" ]]; then
+        printf '%s %s %s 0 0 %s 0\n' "$pending_name" "$pending_w" "$pending_h" "$pending_primary"
+    fi
+    return 0
+}
+
+read_connected() {
+    xrandr --query | parse_all_connected
+}
+
+cell_ok() {
+    case "$1" in
+        nw|n|ne|w|c|e|sw|s|se) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+normalize_cell() {
+    case "$1" in
+        left) printf 'w\n' ;;
+        right) printf 'e\n' ;;
+        above) printf 'n\n' ;;
+        below) printf 's\n' ;;
+        nw|n|ne|w|c|e|sw|s|se) printf '%s\n' "$1" ;;
+        *) return 1 ;;
+    esac
+}
+
+saved_cell() {
+    local want="$1" dir file n c s
+    dir=$(desk_dir)
+    file="$dir/desk-cells"
+    [[ -f "$file" ]] || return 1
+    while read -r n c s; do
+        if [[ "$n" == "$want" ]] && cell_ok "$c"; then
+            printf '%s\n' "$c"
+            return 0
+        fi
+    done <"$file"
+    return 1
+}
+
+# Map each on screen onto the 3×3 grid from the bounding box of those screens.
+infer_on_cells() {
+    local file="$1" n w h x y p on
+    local minx=0 miny=0 maxr=0 maxb=0 first=1
+    local bw bh cx cy col row cell
+    while read -r n w h x y p on; do
+        [[ "${on:-1}" == 1 ]] || continue
+        if [[ "$first" -eq 1 ]]; then
+            minx=$x
+            miny=$y
+            maxr=$((x + w))
+            maxb=$((y + h))
+            first=0
+        else
+            [[ "$x" -lt "$minx" ]] && minx=$x
+            [[ "$y" -lt "$miny" ]] && miny=$y
+            [[ $((x + w)) -gt "$maxr" ]] && maxr=$((x + w))
+            [[ $((y + h)) -gt "$maxb" ]] && maxb=$((y + h))
+        fi
+    done <"$file"
+    [[ "$first" -eq 0 ]] || return 0
+    bw=$((maxr - minx))
+    bh=$((maxb - miny))
+    [[ "$bw" -gt 0 ]] || bw=1
+    [[ "$bh" -gt 0 ]] || bh=1
+    while read -r n w h x y p on; do
+        [[ "${on:-1}" == 1 ]] || continue
+        cx=$((x + w / 2))
+        cy=$((y + h / 2))
+        if [[ $(((cx - minx) * 3)) -lt "$bw" ]]; then
+            col=w
+        elif [[ $(((cx - minx) * 3)) -ge $((bw * 2)) ]]; then
+            col=e
+        else
+            col=""
+        fi
+        if [[ $(((cy - miny) * 3)) -lt "$bh" ]]; then
+            row=n
+        elif [[ $(((cy - miny) * 3)) -ge $((bh * 2)) ]]; then
+            row=s
+        else
+            row=""
+        fi
+        cell="${row}${col}"
+        [[ -n "$cell" ]] || cell=c
+        printf '%s %s\n' "$n" "$cell"
+    done <"$file"
+}
+
+cell_taken() {
+    local want="$1" file="$2" n c rest
+    while read -r n c rest; do
+        [[ "$c" == "$want" ]] && return 0
+    done <"$file"
+    return 1
+}
+
+first_empty_cell() {
+    local taken="$1" cell
+    for cell in nw n ne w c e sw s se; do
+        if ! cell_taken "$cell" "$taken"; then
+            printf '%s\n' "$cell"
+            return 0
+        fi
+    done
+    printf 'c\n'
+}
+
+# One line per connected screen: NAME CELL on|off.
+write_live_cells() {
+    local dir file connected inferred taken tmp n w h x y p on cell state
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    file="$dir/desk-cells"
+    connected=$(mktemp)
+    inferred=$(mktemp)
+    taken=$(mktemp)
+    tmp=$(mktemp)
+    read_connected >"$connected"
+    infer_on_cells "$connected" >"$inferred"
+    : >"$taken"
+    : >"$tmp"
+    # On screens first, so an off screen can take a free cell.
+    while read -r n w h x y p on; do
+        name_ok "$n" || continue
+        [[ "$on" == 1 ]] || continue
+        cell=$(awk -v n="$n" '$1 == n { print $2; exit }' "$inferred")
+        [[ -n "$cell" ]] || cell=c
+        printf '%s %s\n' "$n" "$cell" >>"$taken"
+        printf '%s %s on\n' "$n" "$cell" >>"$tmp"
+    done <"$connected"
+    while read -r n w h x y p on; do
+        name_ok "$n" || continue
+        [[ "$on" == 1 ]] && continue
+        cell=$(saved_cell "$n" || true)
+        if [[ -z "$cell" ]] || cell_taken "$cell" "$taken"; then
+            cell=$(first_empty_cell "$taken")
+        fi
+        printf '%s %s\n' "$n" "$cell" >>"$taken"
+        printf '%s %s off\n' "$n" "$cell" >>"$tmp"
+    done <"$connected"
+    mv "$tmp" "$file"
+    rm -f "$connected" "$inferred" "$taken"
+}
+
+# Rewrite on-screen cells from the layout after NAME moves to NX,NY.
+write_placed_cells() {
+    local name="$1" nx="$2" ny="$3" onfile="$4"
+    local dir connected layout inferred taken tmp n w h x y p on cell sw=0 sh=0 primary=0
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    connected=$(mktemp)
+    layout=$(mktemp)
+    inferred=$(mktemp)
+    taken=$(mktemp)
+    tmp=$(mktemp)
+    read_connected >"$connected"
+    while read -r n w h x y p on; do
+        if [[ "$n" == "$name" ]]; then
+            sw=$w
+            sh=$h
+            primary=$p
+        fi
+    done <"$connected"
+    [[ "$sw" -gt 0 ]] || sw=1920
+    [[ "$sh" -gt 0 ]] || sh=1080
+    while read -r n w h x y p; do
+        [[ "$n" == "$name" ]] && continue
+        printf '%s %s %s %s %s %s 1\n' "$n" "$w" "$h" "$x" "$y" "$p" >>"$layout"
+    done <"$onfile"
+    printf '%s %s %s %s %s %s 1\n' "$name" "$sw" "$sh" "$nx" "$ny" "$primary" >>"$layout"
+    infer_on_cells "$layout" >"$inferred"
+    : >"$taken"
+    : >"$tmp"
+    while read -r n w h x y p on; do
+        name_ok "$n" || continue
+        cell=$(awk -v n="$n" '$1 == n { print $2; exit }' "$inferred")
+        [[ -n "$cell" ]] || continue
+        printf '%s %s\n' "$n" "$cell" >>"$taken"
+        printf '%s %s on\n' "$n" "$cell" >>"$tmp"
+    done <"$layout"
+    while read -r n w h x y p on; do
+        name_ok "$n" || continue
+        [[ "$on" == 1 ]] && continue
+        [[ "$n" == "$name" ]] && continue
+        cell=$(saved_cell "$n" || true)
+        if [[ -z "$cell" ]] || cell_taken "$cell" "$taken"; then
+            cell=$(first_empty_cell "$taken")
+        fi
+        printf '%s %s\n' "$n" "$cell" >>"$taken"
+        printf '%s %s off\n' "$n" "$cell" >>"$tmp"
+    done <"$connected"
+    mv "$tmp" "$dir/desk-cells"
+    rm -f "$connected" "$layout" "$inferred" "$taken"
+}
+
+set_screen_cell() {
+    local name="$1" cell="$2" state="$3" dir file tmp n c s
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    file="$dir/desk-cells"
+    tmp=$(mktemp)
+    if [[ -f "$file" ]]; then
+        while read -r n c s; do
+            name_ok "$n" || continue
+            cell_ok "$c" || continue
+            [[ "$s" == on || "$s" == off ]] || continue
+            [[ "$n" == "$name" ]] && continue
+            printf '%s %s %s\n' "$n" "$c" "$s" >>"$tmp"
+        done <"$file"
+    fi
+    printf '%s %s %s\n' "$name" "$cell" "$state" >>"$tmp"
+    mv "$tmp" "$file"
+}
+
+screen_cell() {
+    local want="$1" dir n c s
+    dir=$(desk_dir)
+    if [[ -f "$dir/desk-cells" ]]; then
+        while read -r n c s; do
+            if [[ "$n" == "$want" ]] && cell_ok "$c"; then
+                printf '%s\n' "$c"
+                return 0
+            fi
+        done <"$dir/desk-cells"
+    fi
+    printf 'c\n'
+}
+
+# Cells of every on screen after placing NAME at NX,NY among the others.
+layout_cells() {
+    local name="$1" sw="$2" sh="$3" nx="$4" ny="$5" others="$6"
+    local file n w h x y p
+    file=$(mktemp)
+    while read -r n w h x y p; do
+        printf '%s %s %s %s %s %s 1\n' "$n" "$w" "$h" "$x" "$y" "$p" >>"$file"
+    done <"$others"
+    printf '%s %s %s %s %s 0 1\n' "$name" "$sw" "$sh" "$nx" "$ny" >>"$file"
+    infer_on_cells "$file"
+    rm -f "$file"
+}
+
+# Pick a position whose live cell is c and whose on-screen cells stay unique.
+# A uniquified label is not the live cell. Fail when no unique c exists.
+center_pos() {
+    local name="$1" sw="$2" sh="$3" others="$4" curx="${5:-0}" cury="${6:-0}"
+    local n w h x y p first=1 minx=0 miny=0 maxr=0 maxb=0 r b
+    local step=40 found=""
+    while read -r n w h x y p; do
+        r=$((x + w))
+        b=$((y + h))
+        if [[ "$first" -eq 1 ]]; then
+            minx=$x
+            miny=$y
+            maxr=$r
+            maxb=$b
+            first=0
+        else
+            [[ "$x" -lt "$minx" ]] && minx=$x
+            [[ "$y" -lt "$miny" ]] && miny=$y
+            [[ "$r" -gt "$maxr" ]] && maxr=$r
+            [[ "$b" -gt "$maxb" ]] && maxb=$b
+        fi
+    done <"$others"
+    # Search raw thirds only. A uniquified label is not a live cell.
+    if found=$(python3 - "$name" "$sw" "$sh" "$others" "$minx" "$miny" "$maxr" "$maxb" "$step" <<'PY'
+import sys
+name, sw, sh, others, minx, miny, maxr, maxb, step = sys.argv[1:]
+sw, sh = int(sw), int(sh)
+minx, miny, maxr, maxb, step = map(int, (minx, miny, maxr, maxb, step))
+screens = []
+with open(others) as fh:
+    for line in fh:
+        parts = line.split()
+        if len(parts) >= 6:
+            screens.append((parts[0], int(parts[1]), int(parts[2]), int(parts[3]), int(parts[4])))
+
+def div(a, b=2):
+    return int(a / b)
+
+def cell(cx, cy, box):
+    bx, by, bw, bh = box
+    col = "w" if (cx - bx) * 3 < bw else ("e" if (cx - bx) * 3 >= bw * 2 else "")
+    row = "n" if (cy - by) * 3 < bh else ("s" if (cy - by) * 3 >= bh * 2 else "")
+    return (row + col) or "c"
+
+def layout_ok(nx, ny):
+    placed = screens + [(name, sw, sh, nx, ny)]
+    bx = min(x for _, _, _, x, _ in placed)
+    by = min(y for _, _, _, _, y in placed)
+    br = max(x + w for _, w, _, x, _ in placed)
+    bb = max(y + h for _, _, h, _, y in placed)
+    box = (bx, by, max(br - bx, 1), max(bb - by, 1))
+    cells = []
+    named = None
+    for n, w, h, x, y in placed:
+        c = cell(x + div(w), y + div(h), box)
+        cells.append(c)
+        if n == name:
+            named = c
+    return named == "c" and len(cells) == len(set(cells))
+
+cands = [
+    (minx + div((maxr - minx) - sw), miny + div((maxb - miny) - sh)),
+    (minx - div(sw), miny + div((maxb - miny) - sh)),
+    (maxr - div(sw), miny + div((maxb - miny) - sh)),
+    (minx + div((maxr - minx) - sw), miny - div(sh)),
+    (minx + div((maxr - minx) - sw), maxb - div(sh)),
+]
+for nx, ny in cands:
+    if layout_ok(nx, ny):
+        print(nx, ny)
+        raise SystemExit(0)
+nx = minx - sw
+while nx <= maxr:
+    ny = miny - sh
+    while ny <= maxb:
+        if layout_ok(nx, ny):
+            print(nx, ny)
+            raise SystemExit(0)
+        ny += step
+    nx += step
+PY
+    ); then
+        if [[ -n "${found:-}" ]]; then
+            printf '%s\n' "$found"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+# NAME sits in CELL and every on screen has a unique live cell.
+layout_fits() {
+    local name="$1" cell="$2" sw="$3" sh="$4" nx="$5" ny="$6" others="$7"
+    local cells got n
+    cells=$(layout_cells "$name" "$sw" "$sh" "$nx" "$ny" "$others")
+    got=$(printf '%s\n' "$cells" | awk -v n="$name" '$1 == n { print $2; exit }')
+    [[ "$got" == "$cell" ]] || return 1
+    n=$(printf '%s\n' "$cells" | awk 'NF { print $2 }' | sort | uniq | wc -l)
+    [[ "$n" -eq "$(printf '%s\n' "$cells" | awk 'NF { n++ } END { print n+0 }')" ]]
+}
+
+reject_fit() {
+    local name="$1" cell="$2" dir
+    dir=$(desk_dir)
+    mkdir -p "$dir"
+    printf '%s cannot fit in %s\n' "$name" "$cell" >"$dir/desk-place-error"
+    printf '%s cannot fit in %s\n' "$name" "$cell" >&2
+    exit 1
+}
+
+clear_place_error() {
+    rm -f "$(desk_dir)/desk-place-error"
+}
+
+# Position for CELL against the other screens that are on.
+# Tries the best alignment that puts NAME in CELL. Fails if none fit.
+cell_pos() {
+    local cell="$1" sw="$2" sh="$3" others="$4" name="${5:-screen}"
+    local curx="${6:-0}" cury="${7:-0}"
+    local n w h x y p first=1 minx=0 miny=0 maxr=0 maxb=0 r b
+    local others_file nx ny bw bh
+    local -a cand=()
+    others_file=$(mktemp)
+    cat >"$others_file"
+    if [[ "$others" -eq 0 ]]; then
+        rm -f "$others_file"
+        if [[ "$cell" == c ]]; then
+            printf '0 0\n'
+            return 0
+        fi
+        return 1
+    fi
+    if [[ "$cell" == c ]]; then
+        if center_pos "$name" "$sw" "$sh" "$others_file" "$curx" "$cury"; then
+            rm -f "$others_file"
+            return 0
+        fi
+        rm -f "$others_file"
+        return 1
+    fi
+    while read -r n w h x y p; do
+        r=$((x + w))
+        b=$((y + h))
+        if [[ "$first" -eq 1 ]]; then
+            minx=$x
+            miny=$y
+            maxr=$r
+            maxb=$b
+            first=0
+        else
+            [[ "$x" -lt "$minx" ]] && minx=$x
+            [[ "$y" -lt "$miny" ]] && miny=$y
+            [[ "$r" -gt "$maxr" ]] && maxr=$r
+            [[ "$b" -gt "$maxb" ]] && maxb=$b
+        fi
+    done <"$others_file"
+    bw=$((maxr - minx))
+    bh=$((maxb - miny))
+    # Best fit first: center the moved screen on the shared side, then the
+    # start edge, then the end edge. Corners keep the outer flush place.
+    case "$cell" in
+        w)
+            cand=(
+                $((minx - sw)) $((miny + (bh - sh) / 2))
+                $((minx - sw)) "$miny"
+                $((minx - sw)) $((maxb - sh))
+            )
+            ;;
+        e)
+            cand=(
+                "$maxr" $((miny + (bh - sh) / 2))
+                "$maxr" "$miny"
+                "$maxr" $((maxb - sh))
+            )
+            ;;
+        n)
+            cand=(
+                $((minx + (bw - sw) / 2)) $((miny - sh))
+                "$minx" $((miny - sh))
+                $((maxr - sw)) $((miny - sh))
+            )
+            ;;
+        s)
+            cand=(
+                $((minx + (bw - sw) / 2)) "$maxb"
+                "$minx" "$maxb"
+                $((maxr - sw)) "$maxb"
+            )
+            ;;
+        nw) cand=($((minx - sw)) $((miny - sh))) ;;
+        ne) cand=("$maxr" $((miny - sh))) ;;
+        sw) cand=($((minx - sw)) "$maxb") ;;
+        se) cand=("$maxr" "$maxb") ;;
+    esac
+    local i
+    for ((i = 0; i < ${#cand[@]}; i += 2)); do
+        nx=${cand[$i]}
+        ny=${cand[$((i + 1))]}
+        if layout_fits "$name" "$cell" "$sw" "$sh" "$nx" "$ny" "$others_file"; then
+            rm -f "$others_file"
+            printf '%s %s\n' "$nx" "$ny"
+            return 0
+        fi
+    done
+    # Flush places can land the center on a third boundary. Search nearby
+    # alignments, then the closest fit on the rest of the board.
+    if found=$(python3 - "$name" "$cell" "$sw" "$sh" "$others_file" "${cand[*]}" <<'PY'
+import bisect
+import sys
+name, cell, sw, sh, others, cand_s = sys.argv[1:]
+sw, sh = int(sw), int(sh)
+screens = []
+with open(others) as fh:
+    for line in fh:
+        parts = line.split()
+        if len(parts) >= 6:
+            screens.append((parts[0], int(parts[1]), int(parts[2]), int(parts[3]), int(parts[4])))
+preferred = []
+nums = [int(v) for v in cand_s.split()] if cand_s.strip() else []
+for i in range(0, len(nums), 2):
+    preferred.append((nums[i], nums[i + 1]))
+
+def cell_of(cx, cy, box):
+    bx, by, bw, bh = box
+    col = "w" if (cx - bx) * 3 < bw else ("e" if (cx - bx) * 3 >= bw * 2 else "")
+    row = "n" if (cy - by) * 3 < bh else ("s" if (cy - by) * 3 >= bh * 2 else "")
+    return (row + col) or "c"
+
+def layout_ok(nx, ny):
+    placed = screens + [(name, sw, sh, nx, ny)]
+    bx = min(x for _, _, _, x, _ in placed)
+    by = min(y for _, _, _, _, y in placed)
+    br = max(x + w for _, w, _, x, _ in placed)
+    bb = max(y + h for _, _, h, _, y in placed)
+    box = (bx, by, max(br - bx, 1), max(bb - by, 1))
+    cells = []
+    named = None
+    for n, w, h, x, y in placed:
+        c = cell_of(x + w // 2, y + h // 2, box)
+        cells.append(c)
+        if n == name:
+            named = c
+    return named == cell and len(cells) == len(set(cells))
+
+seen = set()
+
+def consider(nx, ny):
+    key = (nx, ny)
+    if key in seen:
+        return False
+    seen.add(key)
+    return layout_ok(nx, ny)
+
+for nx, ny in preferred:
+    if consider(nx, ny):
+        print(nx, ny)
+        raise SystemExit(0)
+
+# Nearby alignments first, closest to the preferred flush places.
+# Keep the preferred axis when a one-pixel shift is enough.
+max_near = 128
+for dist in range(1, max_near + 1):
+    for px, py in preferred:
+        for dx, dy in ((0, -dist), (0, dist), (-dist, 0), (dist, 0)):
+            if consider(px + dx, py + dy):
+                print(px + dx, py + dy)
+                raise SystemExit(0)
+        for dx in range(-dist, dist + 1):
+            for dy in (-dist, dist) if abs(dx) != dist else range(-dist, dist + 1):
+                if dx == 0 or dy == 0:
+                    continue
+                if consider(px + dx, py + dy):
+                    print(px + dx, py + dy)
+                    raise SystemExit(0)
+
+if not screens:
+    raise SystemExit(1)
+minx = min(x for _, _, _, x, _ in screens)
+miny = min(y for _, _, _, _, y in screens)
+maxr = max(x + w for _, w, _, x, _ in screens)
+maxb = max(y + h for _, _, h, _, y in screens)
+pad_x = max(sw, maxr - minx, 64)
+pad_y = max(sh, maxb - miny, 64)
+want_col = {"w": "w", "e": "e", "nw": "w", "ne": "e", "sw": "w", "se": "e"}.get(cell, "")
+want_row = {"n": "n", "s": "s", "nw": "n", "ne": "n", "sw": "s", "se": "s"}.get(cell, "")
+nx0, nx1 = minx - sw - pad_x, maxr + pad_x
+ny0, ny1 = miny - sh - pad_y, maxb + pad_y
+
+def dist_key(nx, ny):
+    best = None
+    for i, (px, py) in enumerate(preferred):
+        key = ((nx - px) * (nx - px) + (ny - py) * (ny - py), i, nx, ny)
+        if best is None or key < best:
+            best = key
+    return best
+
+# Keep the fitting alignment closest to a preferred flush place.
+best = None
+if len(screens) == 1:
+    # One other on screen: column depends only on x, row only on y.
+    _, ow, oh, ox, oy = screens[0]
+    col_a = {}
+    col_b = {}
+    for nx in range(nx0, nx1 + 1):
+        bx = min(nx, ox)
+        br = max(nx + sw, ox + ow)
+        bw = max(br - bx, 1)
+        acx = nx + sw // 2
+        bcx = ox + ow // 2
+        col_a[nx] = "w" if (acx - bx) * 3 < bw else ("e" if (acx - bx) * 3 >= bw * 2 else "")
+        col_b[nx] = "w" if (bcx - bx) * 3 < bw else ("e" if (bcx - bx) * 3 >= bw * 2 else "")
+    row_a = {}
+    row_b = {}
+    for ny in range(ny0, ny1 + 1):
+        by = min(ny, oy)
+        bb = max(ny + sh, oy + oh)
+        bh = max(bb - by, 1)
+        acy = ny + sh // 2
+        bcy = oy + oh // 2
+        row_a[ny] = "n" if (acy - by) * 3 < bh else ("s" if (acy - by) * 3 >= bh * 2 else "")
+        row_b[ny] = "n" if (bcy - by) * 3 < bh else ("s" if (bcy - by) * 3 >= bh * 2 else "")
+    feas_ny = {"w": [], "": [], "e": []}
+    for ny in range(ny0, ny1 + 1):
+        if row_a[ny] != want_row:
+            continue
+        for cb in ("w", "", "e"):
+            other_cell = (row_b[ny] + cb) or "c"
+            if other_cell != cell:
+                feas_ny[cb].append(ny)
+
+    def closest_ny(nys, py):
+        if not nys:
+            return None
+        i = bisect.bisect_left(nys, py)
+        cands = []
+        if i < len(nys):
+            cands.append(nys[i])
+        if i:
+            cands.append(nys[i - 1])
+        return min(cands, key=lambda y: (abs(y - py), y))
+
+    for nx in range(nx0, nx1 + 1):
+        if col_a[nx] != want_col:
+            continue
+        nys = feas_ny[col_b[nx]]
+        for px, py in preferred:
+            ny = closest_ny(nys, py)
+            if ny is None:
+                continue
+            key = dist_key(nx, ny)
+            if best is None or key < best:
+                best = key
+else:
+    # Column depends only on x, row only on y. Compress each axis into
+    # runs of constant cells, then keep the closest fit in those runs.
+    def col_tuple(nx):
+        placed_x = [(sw, nx)] + [(w, x) for _, w, _, x, _ in screens]
+        bx = min(x for _, x in placed_x)
+        br = max(x + w for w, x in placed_x)
+        bw = max(br - bx, 1)
+        cols = ["w" if ((nx + sw // 2) - bx) * 3 < bw else ("e" if ((nx + sw // 2) - bx) * 3 >= bw * 2 else "")]
+        for _, w, _, x, _ in screens:
+            cols.append("w" if ((x + w // 2) - bx) * 3 < bw else ("e" if ((x + w // 2) - bx) * 3 >= bw * 2 else ""))
+        return tuple(cols)
+
+    def row_tuple(ny):
+        placed_y = [(sh, ny)] + [(h, y) for _, _, h, _, y in screens]
+        by = min(y for _, y in placed_y)
+        bb = max(y + h for h, y in placed_y)
+        bh = max(bb - by, 1)
+        rows = ["n" if ((ny + sh // 2) - by) * 3 < bh else ("s" if ((ny + sh // 2) - by) * 3 >= bh * 2 else "")]
+        for _, _, h, _, y in screens:
+            rows.append("n" if ((y + h // 2) - by) * 3 < bh else ("s" if ((y + h // 2) - by) * 3 >= bh * 2 else ""))
+        return tuple(rows)
+
+    def axis_runs(lo, hi, label_at):
+        runs = []
+        start = lo
+        prev = label_at(lo)
+        for value in range(lo + 1, hi + 1):
+            cur = label_at(value)
+            if cur != prev:
+                runs.append((start, value - 1, prev))
+                start = value
+                prev = cur
+        runs.append((start, hi, prev))
+        return runs
+
+    def clamp(value, lo, hi):
+        if value < lo:
+            return lo
+        if value > hi:
+            return hi
+        return value
+
+    y_runs = axis_runs(ny0, ny1, row_tuple)
+    for x0, x1, cols in axis_runs(nx0, nx1, col_tuple):
+        if cols[0] != want_col:
+            continue
+        for y0, y1, rows in y_runs:
+            cells = [((row + col) or "c") for col, row in zip(cols, rows)]
+            if cells[0] != cell or len(cells) != len(set(cells)):
+                continue
+            for px, py in preferred:
+                nx = clamp(px, x0, x1)
+                ny = clamp(py, y0, y1)
+                key = dist_key(nx, ny)
+                if best is None or key < best:
+                    best = key
+if best is not None:
+    print(best[2], best[3])
+    raise SystemExit(0)
+raise SystemExit(1)
+PY
+    ); then
+        if [[ -n "${found:-}" ]]; then
+            rm -f "$others_file"
+            printf '%s\n' "$found"
+            return 0
+        fi
+    fi
+    rm -f "$others_file"
+    return 1
+}
+
 order_screens() {
     local file="$1"
     awk '$6 == 1 { print }' "$file"
@@ -118,6 +848,12 @@ save_revert_from() {
         return 0
     fi
     cp "$src" "$dir/desk-revert"
+    if [[ ! -s "$dir/desk-cells" ]]; then
+        write_live_cells
+    fi
+    if [[ -f "$dir/desk-cells" ]]; then
+        cp "$dir/desk-cells" "$dir/desk-revert-cells"
+    fi
     arm_preview
 }
 
@@ -210,67 +946,53 @@ set_count() {
 }
 
 place_output() {
-    local name="$1" side="$2" file found=0 sw=0 sh=0
-    local minx miny maxr maxb first=1 nx ny n w h x y p r b
+    local name="$1" side="$2" cell file connected found=0 on=1 sw=0 sh=0 sx=0 sy=0
+    local nx ny n w h x y p others=0 otherfile
     name_ok "$name" || die "bad output"
-    case "$side" in
-        left|right|above|below) ;;
-        *) die "bad side" ;;
-    esac
+    cell=$(normalize_cell "$side") || die "bad side"
+    connected=$(mktemp)
     file=$(mktemp)
+    otherfile=$(mktemp)
+    read_connected >"$connected"
     read_screens >"$file"
-    while read -r n w h x y p; do
+    while read -r n w h x y p on; do
         if [[ "$n" == "$name" ]]; then
             found=1
             sw=$w
             sh=$h
+            sx=$x
+            sy=$y
+            break
         fi
-    done <"$file"
+    done <"$connected"
     if [[ "$found" -ne 1 ]]; then
-        rm -f "$file"
+        rm -f "$connected" "$file" "$otherfile"
         die "unknown output"
     fi
-    local others=0
+    if [[ "$on" != 1 ]]; then
+        write_live_cells
+        save_revert_from "$file"
+        set_screen_cell "$name" "$cell" off
+        clear_place_error
+        rm -f "$connected" "$file" "$otherfile"
+        return 0
+    fi
     while read -r n w h x y p; do
         [[ "$n" == "$name" ]] && continue
         others=$((others + 1))
-        r=$((x + w))
-        b=$((y + h))
-        if [[ "$first" -eq 1 ]]; then
-            minx=$x
-            miny=$y
-            maxr=$r
-            maxb=$b
-            first=0
-        else
-            [[ "$x" -lt "$minx" ]] && minx=$x
-            [[ "$y" -lt "$miny" ]] && miny=$y
-            [[ "$r" -gt "$maxr" ]] && maxr=$r
-            [[ "$b" -gt "$maxb" ]] && maxb=$b
-        fi
+        printf '%s %s %s %s %s %s\n' "$n" "$w" "$h" "$x" "$y" "$p" >>"$otherfile"
     done <"$file"
     if [[ "$others" -lt 1 ]]; then
-        rm -f "$file"
+        clear_place_error
+        rm -f "$connected" "$file" "$otherfile"
         return 0
     fi
-    case "$side" in
-        left)
-            nx=$((minx - sw))
-            ny=$miny
-            ;;
-        right)
-            nx=$maxr
-            ny=$miny
-            ;;
-        above)
-            nx=$minx
-            ny=$((miny - sh))
-            ;;
-        below)
-            nx=$minx
-            ny=$maxb
-            ;;
-    esac
+    local pos
+    if ! pos=$(cell_pos "$cell" "$sw" "$sh" "$others" "$name" "$sx" "$sy" <"$otherfile"); then
+        rm -f "$connected" "$file" "$otherfile"
+        reject_fit "$name" "$cell"
+    fi
+    read -r nx ny <<<"$pos"
     save_revert_from "$file"
     local argv=(xrandr)
     while read -r n w h x y p; do
@@ -281,7 +1003,97 @@ place_output() {
         fi
     done <"$file"
     "${argv[@]}"
-    rm -f "$file"
+    write_placed_cells "$name" "$nx" "$ny" "$file"
+    clear_place_error
+    rm -f "$connected" "$file" "$otherfile"
+}
+
+disable_output() {
+    local name="$1" connected file n w h x y p on found=0 is_on=0 on_count=0 cell
+    name_ok "$name" || die "bad output"
+    connected=$(mktemp)
+    file=$(mktemp)
+    read_connected >"$connected"
+    read_screens >"$file"
+    while read -r n w h x y p on; do
+        if [[ "$on" == 1 ]]; then
+            on_count=$((on_count + 1))
+        fi
+        if [[ "$n" == "$name" ]]; then
+            found=1
+            is_on=$on
+        fi
+    done <"$connected"
+    if [[ "$found" -ne 1 ]]; then
+        rm -f "$connected" "$file"
+        die "unknown output"
+    fi
+    if [[ "$is_on" == 1 && "$on_count" -le 1 ]]; then
+        rm -f "$connected" "$file"
+        return 0
+    fi
+    write_live_cells
+    cell=$(screen_cell "$name")
+    save_revert_from "$file"
+    set_screen_cell "$name" "$cell" off
+    if [[ "$is_on" == 1 ]]; then
+        xrandr --output "$name" --off
+    fi
+    read_connected >"$connected"
+    is_on=1
+    while read -r n w h x y p on; do
+        [[ "$n" == "$name" ]] && is_on=$on
+    done <"$connected"
+    if [[ "$is_on" != 1 ]]; then
+        write_live_cells
+    fi
+    rm -f "$connected" "$file"
+}
+
+enable_output() {
+    local name="$1" connected file otherfile n w h x y p on found=0
+    local cell sw sh others=0 nx ny sx=0 sy=0
+    name_ok "$name" || die "bad output"
+    connected=$(mktemp)
+    file=$(mktemp)
+    otherfile=$(mktemp)
+    read_connected >"$connected"
+    read_screens >"$file"
+    while read -r n w h x y p on; do
+        if [[ "$n" == "$name" ]]; then
+            found=1
+            sw=$w
+            sh=$h
+            sx=$x
+            sy=$y
+        fi
+    done <"$connected"
+    if [[ "$found" -ne 1 ]]; then
+        rm -f "$connected" "$file" "$otherfile"
+        die "unknown output"
+    fi
+    cell=$(saved_cell "$name" || true)
+    [[ -n "$cell" ]] || cell=$(screen_cell "$name")
+    if [[ "$sw" -le 0 || "$sh" -le 0 ]]; then
+        rm -f "$connected" "$file" "$otherfile"
+        reject_fit "$name" "$cell"
+    fi
+    while read -r n w h x y p; do
+        [[ "$n" == "$name" ]] && continue
+        others=$((others + 1))
+        printf '%s %s %s %s %s %s\n' "$n" "$w" "$h" "$x" "$y" "$p" >>"$otherfile"
+    done <"$file"
+    local pos
+    if ! pos=$(cell_pos "$cell" "$sw" "$sh" "$others" "$name" "$sx" "$sy" <"$otherfile"); then
+        rm -f "$connected" "$file" "$otherfile"
+        reject_fit "$name" "$cell"
+    fi
+    read -r nx ny <<<"$pos"
+    save_revert_from "$file"
+    xrandr --output "$name" --auto --pos "${nx}x${ny}"
+    write_placed_cells "$name" "$nx" "$ny" "$file"
+    clear_place_error
+    rm -f "$connected" "$file" "$otherfile"
 }
 
 role_extend() {
@@ -305,6 +1117,7 @@ role_extend() {
         prev=$name
     done <"$ordered"
     "${argv[@]}"
+    write_live_cells
     rm -f "$raw" "$ordered"
 }
 
@@ -346,6 +1159,7 @@ role_mirror() {
         argv+=(--output "$name" --same-as "$other")
     fi
     "${argv[@]}"
+    write_live_cells
     rm -f "$raw"
 }
 
@@ -411,7 +1225,7 @@ refresh_displays() {
 
 commit_layout() {
     local plan="$1"
-    local -a words=() roles=() places=()
+    local -a words=() roles=() actions=()
     local i=0 item verb name saved
     [[ -n "$plan" ]] || die "bad plan"
     read -r -a words <<<"$plan"
@@ -444,7 +1258,13 @@ commit_layout() {
                 i=$((i + 1))
                 name="${words[$i]:-}"
                 i=$((i + 1))
-                places+=("$name ${words[$i]:-}")
+                actions+=("place $name ${words[$i]:-}")
+                ;;
+            disable|enable)
+                verb="${words[$i]}"
+                i=$((i + 1))
+                name="${words[$i]:-}"
+                actions+=("$verb $name")
                 ;;
             *) die "bad plan" ;;
         esac
@@ -452,30 +1272,57 @@ commit_layout() {
     done
     saved="${UP_DESK_PREVIEW-}"
     UP_DESK_PREVIEW=off
-    if [[ ${#roles[@]} -gt 0 ]]; then
-        for item in "${roles[@]}"; do
-            verb=${item%% *}
-            if [[ "$verb" == "extend" ]]; then
-                role_extend
-            else
-                name=${item#* }
-                if [[ "$verb" == "mirror" ]]; then
-                    role_mirror "$name"
-                else
-                    role_single "$name"
-                fi
-            fi
-        done
+    local snap=""
+    if [[ ${#roles[@]} -gt 0 || ${#actions[@]} -gt 0 ]]; then
+        snap=$(mktemp)
+        read_screens >"$snap"
+        # One snapshot of the layout at commit start, even if a preview is open.
+        rm -f "$(desk_dir)/desk-preview"
+        save_revert_from "$snap"
+        rm -f "$snap"
+        snap=""
     fi
-    if [[ ${#places[@]} -gt 0 ]]; then
-        for item in "${places[@]}"; do
-            place_output "${item%% *}" "${item#* }"
-        done
+    local failed=0
+    if ! (
+        if [[ ${#roles[@]} -gt 0 ]]; then
+            for item in "${roles[@]}"; do
+                verb=${item%% *}
+                if [[ "$verb" == "extend" ]]; then
+                    role_extend
+                else
+                    name=${item#* }
+                    if [[ "$verb" == "mirror" ]]; then
+                        role_mirror "$name"
+                    else
+                        role_single "$name"
+                    fi
+                fi
+            done
+        fi
+        if [[ ${#actions[@]} -gt 0 ]]; then
+            for item in "${actions[@]}"; do
+                verb=${item%% *}
+                name=${item#* }
+                if [[ "$verb" == "disable" ]]; then
+                    disable_output "$name"
+                elif [[ "$verb" == "enable" ]]; then
+                    enable_output "$name"
+                else
+                    place_output "${name%% *}" "${name#* }"
+                fi
+            done
+        fi
+    ); then
+        failed=1
     fi
     if [[ -n "$saved" ]]; then
         UP_DESK_PREVIEW=$saved
     else
         unset UP_DESK_PREVIEW
+    fi
+    if [[ "$failed" -eq 1 ]]; then
+        revert_layout
+        exit 1
     fi
     keep_layout
 }
@@ -487,15 +1334,15 @@ keep_layout() {
         token=$(tr -d '[:space:]' <"$dir/desk-preview")
         printf '%s\n' "$token" >"$dir/desk-kept"
     fi
-    rm -f "$dir/desk-preview" "$dir/desk-revert"
+    rm -f "$dir/desk-preview" "$dir/desk-revert" "$dir/desk-revert-cells"
     refresh_displays
 }
 
 revert_layout() {
-    local dir name w h x y p any=0
+    local dir name w h x y p any=0 cell state
     dir=$(desk_dir)
     if [[ ! -s "$dir/desk-revert" ]]; then
-        rm -f "$dir/desk-preview" "$dir/desk-kept"
+        rm -f "$dir/desk-preview" "$dir/desk-kept" "$dir/desk-revert-cells"
         return 0
     fi
     local argv=(xrandr)
@@ -507,10 +1354,19 @@ revert_layout() {
         fi
         any=1
     done <"$dir/desk-revert"
+    if [[ -f "$dir/desk-revert-cells" ]]; then
+        while read -r name cell state; do
+            name_ok "$name" || continue
+            [[ "$state" == off ]] || continue
+            argv+=(--output "$name" --off)
+            any=1
+        done <"$dir/desk-revert-cells"
+        cp "$dir/desk-revert-cells" "$dir/desk-cells"
+    fi
     if [[ "$any" -eq 1 ]]; then
         "${argv[@]}"
     fi
-    rm -f "$dir/desk-preview" "$dir/desk-revert" "$dir/desk-kept"
+    rm -f "$dir/desk-preview" "$dir/desk-revert" "$dir/desk-revert-cells" "$dir/desk-kept"
 }
 
 i3_outputs() {
@@ -1320,6 +2176,8 @@ case "$cmd" in
     mode) set_mode "${1:-}" ;;
     count) set_count "${1:-}" "${2:-}" ;;
     place) place_output "${1:-}" "${2:-}" ;;
+    disable) disable_output "${1:-}" ;;
+    enable) enable_output "${1:-}" ;;
     role)
         case "${1:-}" in
             extend) role_extend ;;
@@ -1342,5 +2200,5 @@ case "$cmd" in
     chord-up) chord_up "$@" ;;
     chord-commit) chord_commit "$@" ;;
     chord-expire) chord_expire "$@" ;;
-    *) die "usage: up-desk mode|count|place|role|keep|commit|revert|switch|move|carry|seat|show|split|name|chord" ;;
+    *) die "usage: up-desk mode|count|place|role|disable|enable|keep|commit|revert|switch|move|carry|seat|show|split|name|chord" ;;
 esac

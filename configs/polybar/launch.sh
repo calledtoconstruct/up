@@ -224,7 +224,31 @@ collect_screens() {
     if [ -z "${DISPLAY:-}" ] || ! command -v xrandr >/dev/null 2>&1; then
         return 0
     fi
-    xrandr --query 2>/dev/null | awk '$2 == "connected" { print $1 }'
+    # Mirrored outputs stay connected on the same rectangle. One picture gets one bar.
+    xrandr --query 2>/dev/null | awk '
+        $2 != "connected" { next }
+        {
+            name = $1
+            geom = ""
+            primary = 0
+            for (i = 3; i <= NF; i++) {
+                if ($i == "primary") primary = 1
+                if ($i ~ /^[0-9]+x[0-9]+[+-][0-9]+[+-][0-9]+$/) geom = $i
+            }
+            n++
+            names[n] = name
+            geoms[n] = geom
+            if (geom != "" && (!(geom in keep) || (primary && !keep_primary[geom]))) {
+                keep[geom] = name
+                keep_primary[geom] = primary
+            }
+        }
+        END {
+            for (i = 1; i <= n; i++) {
+                if (geoms[i] == "" || keep[geoms[i]] == names[i]) print names[i]
+            }
+        }
+    '
 }
 
 bars_started=""
