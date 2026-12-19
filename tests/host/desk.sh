@@ -25,7 +25,11 @@ cat >"$tmp/bin/i3-msg" <<'EOF'
 #!/bin/bash
 if [ "${1:-}" = "-t" ]; then
     if [ "$2" = "get_outputs" ]; then
-        printf '%s\n' '[{"name":"eDP-1","primary":false,"active":true},{"name":"xroot-0","primary":false,"active":false},{"name":"HDMI-1","primary":true,"active":true}]'
+        if [ "${I3_ONE:-}" = "1" ]; then
+            printf '%s\n' '[{"name":"HDMI-1","primary":true,"active":true}]'
+        else
+            printf '%s\n' '[{"name":"eDP-1","primary":false,"active":true},{"name":"xroot-0","primary":false,"active":false},{"name":"HDMI-1","primary":true,"active":true}]'
+        fi
     elif [ "$2" = "get_workspaces" ]; then
         focused="${I3_FOCUSED:-HDMI-1 1}"
         fout=${focused%% *}
@@ -47,6 +51,32 @@ if [ "${1:-}" = "-t" ]; then
     exit 0
 fi
 printf '%s\n' "$*" >>"${I3_LOG:?}"
+# Criteria moves every window on the source workspace. A bare move takes only
+# the focused window, which these checks do not use.
+if [ -n "${I3_WINDOWS:-}" ] && [ -f "$I3_WINDOWS" ]; then
+    cmd="$*"
+    src=""
+    dest=""
+    case "$cmd" in
+        \[workspace=\"*\"\]\ move\ container\ to\ workspace\ number\ *)
+            src=${cmd#\[workspace=\"}
+            src=${src%%\"*}
+            dest=${cmd##* }
+            ;;
+    esac
+    if [ -n "$src" ] && [ -n "$dest" ]; then
+        tmpw=$(mktemp)
+        while read -r id num; do
+            [ -n "${id:-}" ] || continue
+            if [ "$num" = "$src" ]; then
+                printf '%s %s\n' "$id" "$dest"
+            else
+                printf '%s %s\n' "$id" "$num"
+            fi
+        done <"$I3_WINDOWS" >"$tmpw"
+        mv "$tmpw" "$I3_WINDOWS"
+    fi
+fi
 exit 0
 EOF
 chmod +x "$tmp/bin/xrandr" "$tmp/bin/i3-msg"
@@ -57,6 +87,8 @@ export HOME="$tmp/home"
 export UP_DESK_PREVIEW=off
 export XRANDR_LOG="$tmp/xrandr.log"
 export I3_LOG="$tmp/i3.log"
+export I3_WINDOWS="$tmp/i3-windows"
+: >"$I3_WINDOWS"
 cfg="$XDG_CONFIG_HOME/up"
 
 : >"$XRANDR_LOG"
@@ -328,5 +360,53 @@ if bash "$ROOT/bin/up-desk" name 3 'abcdefghijklmnopqrstuvwxy'; then fail "25 ch
 : >"$I3_LOG"
 bash "$ROOT/bin/up-desk" name 3 Notes
 [ ! -s "$I3_LOG" ]
+
+window_at() {
+    local id="$1" num="$2"
+    grep -qx "$id $num" "$I3_WINDOWS"
+}
+
+# Two screens, Separate, split 5 4. HDMI-1 workspace 6 and eDP-1 workspace 11
+# must stay distinct after the switch to Single.
+printf 'separate\n' >"$cfg/desk-mode"
+rm -f "$cfg/desk-split"
+printf 'hdmiwin 6\nedpwin 11\n' >"$I3_WINDOWS"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" mode single
+grep -qx 'single' "$cfg/desk-mode" || fail "single was not saved"
+window_at edpwin 6 || fail "eDP-1 workspace 11 did not land on 6: $(tr '\n' ' ' <"$I3_WINDOWS")"
+window_at hdmiwin 5 || fail "HDMI-1 workspace 6 did not land on 5: $(tr '\n' ' ' <"$I3_WINDOWS")"
+if window_at hdmiwin 6 || window_at edpwin 5; then
+    fail "the two windows were merged: $(tr '\n' ' ' <"$I3_WINDOWS")"
+fi
+grep -F 'workspace number 6; move workspace to output eDP-1' "$I3_LOG" >/dev/null \
+    || fail "Separate to Single did not seat: $(tr '\n' ' ' <"$I3_LOG")"
+grep -F 'workspace number 1; move workspace to output HDMI-1' "$I3_LOG" >/dev/null \
+    || fail "Separate to Single did not seat the primary: $(tr '\n' ' ' <"$I3_LOG")"
+
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" mode single
+[ ! -s "$I3_LOG" ] || fail "the same mode moved windows: $(tr '\n' ' ' <"$I3_LOG")"
+window_at edpwin 6 || fail "the same mode moved the eDP window: $(tr '\n' ' ' <"$I3_WINDOWS")"
+window_at hdmiwin 5 || fail "the same mode moved the HDMI window: $(tr '\n' ' ' <"$I3_WINDOWS")"
+
+printf 'win6 6\n' >"$I3_WINDOWS"
+: >"$I3_LOG"
+bash "$ROOT/bin/up-desk" mode separate
+grep -qx 'separate' "$cfg/desk-mode" || fail "separate was not saved"
+window_at win6 11 || fail "workspace 6 did not land on eDP-1 workspace 11: $(tr '\n' ' ' <"$I3_WINDOWS")"
+grep -F 'workspace number 11; move workspace to output eDP-1' "$I3_LOG" >/dev/null \
+    || fail "Single to Separate did not seat: $(tr '\n' ' ' <"$I3_LOG")"
+grep -F 'workspace number 1; move workspace to output HDMI-1' "$I3_LOG" >/dev/null \
+    || fail "Single to Separate did not seat the primary: $(tr '\n' ' ' <"$I3_LOG")"
+
+# One monitor maps 1-9 onto 1-9.
+printf 'separate\n' >"$cfg/desk-mode"
+printf 'only 6\n' >"$I3_WINDOWS"
+: >"$I3_LOG"
+I3_ONE=1 bash "$ROOT/bin/up-desk" mode single
+grep -qx 'single' "$cfg/desk-mode" || fail "one-monitor single was not saved"
+[ ! -s "$I3_LOG" ] || fail "one monitor moved or seated: $(tr '\n' ' ' <"$I3_LOG")"
+window_at only 6 || fail "one monitor moved a window: $(tr '\n' ' ' <"$I3_WINDOWS")"
 
 echo "desk: OK"

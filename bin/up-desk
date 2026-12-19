@@ -113,14 +113,25 @@ read_mode() {
 }
 
 set_mode() {
-    local mode="$1" dir
+    local mode="$1" dir old outputs n
     case "$mode" in
         separate|single) ;;
         *) die "bad mode" ;;
     esac
+    old=$(read_mode)
     dir=$(desk_dir)
     mkdir -p "$dir"
     printf '%s\n' "$mode" >"$dir/desk-mode"
+    # The same canonical mode again writes the file and moves nothing.
+    [[ "$old" == "$mode" ]] && return 0
+    outputs=$(mktemp)
+    i3_outputs >"$outputs"
+    n=$(grep -c . "$outputs" || true)
+    rm -f "$outputs"
+    # One monitor maps 1-9 onto 1-9, so that switch moves nothing and does not seat.
+    [[ "${n:-0}" -le 1 ]] && return 0
+    migrate_mode_windows "$old" "$mode"
+    seat_workspaces
 }
 
 write_count_abs() {
@@ -669,6 +680,103 @@ switch_station() {
         switch_single "$k" "$file"
     fi
     rm -f "$file"
+}
+
+# Every window on src lands on dest. A bare move takes only the focused window.
+move_workspace_windows() {
+    local src="$1" dest="$2"
+    [[ "$src" =~ ^[0-9]+$ && "$dest" =~ ^[0-9]+$ ]] || return 0
+    [[ "$src" != "$dest" ]] || return 0
+    i3-msg "[workspace=\"${src}\"] move container to workspace number ${dest}"
+}
+
+# Apply src dest lines so a destination that is still a source is vacated first.
+apply_workspace_moves() {
+    local moves="$1" pending left src dest dest_busy progressed
+    pending=$(mktemp)
+    cp "$moves" "$pending"
+    while [[ -s "$pending" ]]; do
+        progressed=0
+        left=$(mktemp)
+        : >"$left"
+        while read -r src dest; do
+            [[ -n "${src:-}" && -n "${dest:-}" ]] || continue
+            dest_busy=0
+            if awk -v d="$dest" '$1 == d { found = 1 } END { exit !found }' "$pending"; then
+                dest_busy=1
+            fi
+            if [[ "$dest_busy" -eq 0 ]]; then
+                move_workspace_windows "$src" "$dest"
+                progressed=1
+            else
+                printf '%s %s\n' "$src" "$dest" >>"$left"
+            fi
+        done <"$pending"
+        mv "$left" "$pending"
+        if [[ "$progressed" -eq 0 ]]; then
+            read -r src dest <"$pending" || true
+            [[ -n "${src:-}" ]] || break
+            move_workspace_windows "$src" $((200 + src))
+            left=$(mktemp)
+            awk -v s="$src" -v t="$((200 + src))" 'NR == 1 { print t, $2; next } { print }' "$pending" >"$left"
+            mv "$left" "$pending"
+        fi
+    done
+    rm -f "$pending"
+}
+
+# Separate to Single: station s maps onto that output's owned numbers, and
+# stations past its count stack on its last number. Single to Separate: the
+# output's k-th owned number becomes index * 10 + k. Names stay with the number.
+migrate_mode_windows() {
+    local from="$1" to="$2" outputs split moves
+    local index=0 start=1 name count k src dest last
+    outputs=$(mktemp)
+    split=$(mktemp)
+    moves=$(mktemp)
+    i3_outputs >"$outputs"
+    effective_split "$outputs" "$split"
+    : >"$moves"
+    if [[ "$from" == "separate" && "$to" == "single" ]]; then
+        while read -r name count; do
+            [[ "$count" =~ ^[0-9]+$ ]] || count=0
+            if [[ "$count" -ge 1 ]]; then
+                last=$((start + count - 1))
+                for k in 1 2 3 4 5 6 7 8 9; do
+                    src=$((index * 10 + k))
+                    if [[ "$k" -le "$count" ]]; then
+                        dest=$((start + k - 1))
+                    else
+                        dest=$last
+                    fi
+                    if [[ "$src" -ne "$dest" ]]; then
+                        printf '%s %s\n' "$src" "$dest" >>"$moves"
+                    fi
+                done
+            fi
+            start=$((start + count))
+            index=$((index + 1))
+        done <"$split"
+    elif [[ "$from" == "single" && "$to" == "separate" ]]; then
+        while read -r name count; do
+            [[ "$count" =~ ^[0-9]+$ ]] || count=0
+            if [[ "$count" -ge 1 ]]; then
+                for ((k = 1; k <= count; k++)); do
+                    src=$((start + k - 1))
+                    dest=$((index * 10 + k))
+                    if [[ "$src" -ne "$dest" ]]; then
+                        printf '%s %s\n' "$src" "$dest" >>"$moves"
+                    fi
+                done
+            fi
+            start=$((start + count))
+            index=$((index + 1))
+        done <"$split"
+    fi
+    if [[ -s "$moves" ]]; then
+        apply_workspace_moves "$moves"
+    fi
+    rm -f "$outputs" "$split" "$moves"
 }
 
 # Station 1 on every active output. The focused screen is last.
