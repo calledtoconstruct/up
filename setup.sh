@@ -499,6 +499,9 @@ done
 if [ -f "$UP_ROOT/configs/sudoers/up-greeter" ]; then
   install -m 440 "$UP_ROOT/configs/sudoers/up-greeter" /etc/sudoers.d/up-greeter
 fi
+if [ -f "$UP_ROOT/configs/sudoers/zz-up-apply-lid" ]; then
+  install -m 440 "$UP_ROOT/configs/sudoers/zz-up-apply-lid" /etc/sudoers.d/zz-up-apply-lid
+fi
 
 # Customize OS identification
 sed -i 's/^NAME=.*/NAME="Up"/' /etc/os-release

@@ -1,0 +1,3 @@
+# Lid choice may be applied to logind without a password.
+# Lexically last in sudoers.d so it wins over %wheel ALL=(ALL) ALL.
+%up ALL=(root) NOPASSWD: /usr/local/bin/up-apply-lid suspend, /usr/local/bin/up-apply-lid lock, /usr/local/bin/up-apply-lid ignore

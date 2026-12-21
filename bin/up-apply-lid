@@ -1,0 +1,21 @@
+#!/bin/bash
+# Apply the Up lid choice to systemd-logind. Root only.
+set -euo pipefail
+choice="${1:-}"
+case "$choice" in
+  suspend|lock|ignore) ;;
+  *)
+    echo "usage: up-apply-lid suspend|lock|ignore" >&2
+    exit 2
+    ;;
+esac
+if [ "$(id -u)" -ne 0 ]; then
+  echo "up-apply-lid must run as root" >&2
+  exit 1
+fi
+install -d -m 755 /etc/systemd/logind.conf.d
+umask 022
+printf '[Login]\nHandleLidSwitch=%s\nHandleLidSwitchExternalPower=%s\n' "$choice" "$choice" \
+  > /etc/systemd/logind.conf.d/up-lid.conf
+chmod 644 /etc/systemd/logind.conf.d/up-lid.conf
+systemctl kill -s HUP systemd-logind.service >/dev/null 2>&1 || true
