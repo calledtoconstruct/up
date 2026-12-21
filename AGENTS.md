@@ -31,6 +31,7 @@ To publish new work, cherry-pick only the new `main` commits onto `github-main`,
 - `default/agents/skills/` — end-user skills, symlinked into harness dirs on install
 - `docs/` — INSTALL, TROUBLESHOOTING, ARCHITECTURE
 - `tests/vm/` — QEMU installer and desktop suites
+- Up Linux releases follow `tests/vm/README.md` ("Up Linux releases"): refresh the cached Arch ISO when a newer monthly image exists, build with a full `--modc-template` install, and ship only when the suites and seal pass.
 
 ## Facts that are easy to get wrong
 

@@ -43,7 +43,7 @@ sudo up-update
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Architecture](docs/ARCHITECTURE.md) — how the installer and desktop are put together
 - [AGENTS.md](AGENTS.md) — working in this git tree
-- [VM tests](tests/vm/README.md)
+- [VM tests](tests/vm/README.md) — installer suites, and the desired Up Linux release method
 
 ## Quick Start
 

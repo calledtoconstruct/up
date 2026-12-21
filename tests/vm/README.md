@@ -39,7 +39,7 @@ python3 tests/vm/run.py --skip-install --boot-only
 # Cloud-init disk for My Own Data Center (UEFI, guest agent, SSH, no tester login).
 # Writes dist/up-<version>-amd64.qcow2 and a .sha256 file. Uses tests/vm/work-modc
 # so it does not replace the suite disk. 15–60+ minutes.
-python3 tests/vm/run.py --modc-template
+python3 tests/vm/run.py --modc-template --cpus 4 --ram-mb 8192 --disk-gb 40
 
 # Snapshot whatever is on the disk now as the post-OS base
 python3 tests/vm/run.py --skip-install --save-base --boot-only
@@ -86,6 +86,38 @@ Useful flags:
    Alacritty needs GL; the guest session sets `LIBGL_ALWAYS_SOFTWARE=1`
    and installed boots use `virtio-vga-gl` + `egl-headless`.
 7. Writes `tests/vm/reports/uefi-virtio.json` and `latest.txt`.
+
+## Up Linux releases
+
+This is the desired method for an Up Linux release. Each release image
+takes the current Arch packages, as long as the checks below pass.
+
+Arch publishes a monthly installer ISO and updates packages often. The
+ISO is only the live installer. The installed system comes from
+`pacstrap` and `pacman -Syu` against the live mirrors at build time.
+`--skip-install` reuses an old disk and must not be used for a release.
+
+1. Compare `~/.cache/up-vm/archlinux-x86_64.iso` with
+   `https://geo.mirror.pkgbuild.com/iso/latest/archlinux-x86_64.iso`.
+   The builder reuses the cache whenever that file exists. If Arch has
+   published a newer monthly ISO, replace the cache so the installer
+   matches it.
+2. Publish the matching `upquick` package to up-pkgs first. cliamp,
+   localsend, xautolock, and upquick are not Arch packages.
+3. From this repo, run a full install:
+
+   ```bash
+   python3 -u tests/vm/run.py --modc-template --cpus 4 --ram-mb 8192 --disk-gb 40
+   ```
+
+   That recreates `tests/vm/work-modc` and pacstraps again.
+4. Ship only when the run prints `UNATTENDED_INSTALL_OK`, the smoke,
+   appearance, and apps suites pass, the seal prints `SEAL_MODC_OK`,
+   and `dist/up-<version>-amd64.qcow2` stays under 2 GiB. A failed
+   suite or a failed `pacman -Syu` holds the release. Do not ship an
+   older Arch base to get past a failure.
+5. An existing machine keeps its disk. Later Arch packages arrive
+   through `up-update`.
 
 ## Answers
 

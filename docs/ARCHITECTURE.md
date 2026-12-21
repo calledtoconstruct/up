@@ -285,6 +285,8 @@ Single-file helper: `up-refresh-config <relative-path>`.
 
 Version string: repo root `version` file.
 
+A published cloud image is built with the release method in `tests/vm/README.md`. That build takes current Arch packages from a fresh `--modc-template` install.
+
 ## Error Handling Patterns
 
 ### Comprehensive Logging
