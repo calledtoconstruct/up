@@ -59,7 +59,7 @@ gpu_remove_stock_nvidia_xorg() {
 	fi
 }
 
-gpu_driver_configure() {
+gpu_hybrid_cleanup() {
 	local lines dest
 	lines=$(gpu_lines)
 	dest="${SYSROOT}/etc/X11/xorg.conf.d"
@@ -69,6 +69,12 @@ gpu_driver_configure() {
 	if has_vendor "$lines" 'NVIDIA|10de' && ! nvidia_is_display "$lines"; then
 		gpu_remove_stock_nvidia_xorg "$dest"
 	fi
+}
+
+gpu_driver_configure() {
+	local lines dest
+	gpu_hybrid_cleanup
+	lines=$(gpu_lines)
 	if ! has_vendor "$lines" 'NVIDIA|10de' || ! nvidia_open_supported "$lines"; then
 		return 0
 	fi
@@ -90,7 +96,13 @@ gpu_driver_install() {
 	pkgs=$(gpu_driver_packages)
 	# shellcheck disable=SC2086
 	pacman -S --noconfirm --needed $pkgs || status=$?
-	gpu_driver_configure
+	# Blacklisting nouveau and forcing the NVIDIA Xorg driver needs the
+	# NVIDIA packages. Hybrid cleanup does not.
+	if [ "$status" -eq 0 ]; then
+		gpu_driver_configure
+	else
+		gpu_hybrid_cleanup
+	fi
 	return "$status"
 }
 

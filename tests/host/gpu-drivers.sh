@@ -201,6 +201,19 @@ EOF
 	else
 		ok "a failed GPU package install still removes the stock NVIDIA Xorg file"
 	fi
+	mkdir -p "$tmp/sysroot-nvidia-fail"
+	if PATH="$tmp/bin:$PATH" FAKE_LSPCI="$tmp/rtx3060.pci" PACMAN_LOG="$tmp/pacman.log" \
+		UP_GPU_SYSROOT="$tmp/sysroot-nvidia-fail" "$helper" --install; then
+		bad "a failed NVIDIA package install was treated as success"
+	else
+		ok "a failed NVIDIA package install is reported"
+	fi
+	if [ -f "$tmp/sysroot-nvidia-fail/etc/modprobe.d/blacklist-nouveau.conf" ] \
+		|| [ -f "$tmp/sysroot-nvidia-fail/etc/X11/xorg.conf.d/20-nvidia.conf" ]; then
+		bad "a failed NVIDIA package install still configured the NVIDIA display driver"
+	else
+		ok "a failed NVIDIA package install leaves nouveau and the display driver alone"
+	fi
 	cat >"$tmp/bin/pacman" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"${PACMAN_LOG:?}"
