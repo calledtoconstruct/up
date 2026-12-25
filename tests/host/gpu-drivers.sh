@@ -57,6 +57,8 @@ write_pci gtx1080 '01:00.0 VGA compatible controller [0300]: NVIDIA Corporation 
 write_pci rtx3060 '01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA106 [GeForce RTX 3060 Lite Hash Rate] [10de:2504] (rev a1)'
 write_pci hybrid '00:02.0 VGA compatible controller [0300]: Intel Corporation UHD Graphics 620 [8086:5917] (rev 07)
 01:00.0 3D controller [0302]: NVIDIA Corporation GA106 [GeForce RTX 3060] [10de:2520] (rev a1)'
+write_pci hybrid1080 '00:02.0 VGA compatible controller [0300]: Intel Corporation UHD Graphics 620 [8086:5917] (rev 07)
+01:00.0 3D controller [0302]: NVIDIA Corporation GP104 [GeForce GTX 1080] [10de:1b80] (rev a1)'
 
 packages_for() {
 	PATH="$tmp/bin:$PATH" FAKE_LSPCI="$tmp/$1.pci" "$helper" --packages
@@ -167,6 +169,44 @@ if [ -x "$helper" ]; then
 	else
 		ok "hybrid upgrade removes the stock NVIDIA Xorg file"
 	fi
+
+	mkdir -p "$tmp/sysroot-hybrid1080/etc/X11/xorg.conf.d"
+	cp "$ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" \
+		"$tmp/sysroot-hybrid1080/etc/X11/xorg.conf.d/20-nvidia.conf"
+	PATH="$tmp/bin:$PATH" FAKE_LSPCI="$tmp/hybrid1080.pci" PACMAN_LOG="$tmp/pacman.log" \
+		UP_GPU_SYSROOT="$tmp/sysroot-hybrid1080" "$helper" --configure
+	if [ -f "$tmp/sysroot-hybrid1080/etc/X11/xorg.conf.d/20-nvidia.conf" ]; then
+		bad "older hybrid upgrade kept the stock NVIDIA Xorg file"
+	else
+		ok "older hybrid upgrade removes the stock NVIDIA Xorg file"
+	fi
+
+	cat >"$tmp/bin/pacman" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"${PACMAN_LOG:?}"
+exit 1
+EOF
+	chmod +x "$tmp/bin/pacman"
+	mkdir -p "$tmp/sysroot-hybrid-fail/etc/X11/xorg.conf.d"
+	cp "$ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" \
+		"$tmp/sysroot-hybrid-fail/etc/X11/xorg.conf.d/20-nvidia.conf"
+	if PATH="$tmp/bin:$PATH" FAKE_LSPCI="$tmp/hybrid.pci" PACMAN_LOG="$tmp/pacman.log" \
+		UP_GPU_SYSROOT="$tmp/sysroot-hybrid-fail" "$helper" --install; then
+		bad "a failed GPU package install was treated as success"
+	else
+		ok "a failed GPU package install is reported"
+	fi
+	if [ -f "$tmp/sysroot-hybrid-fail/etc/X11/xorg.conf.d/20-nvidia.conf" ]; then
+		bad "a failed GPU package install left the stock NVIDIA Xorg file"
+	else
+		ok "a failed GPU package install still removes the stock NVIDIA Xorg file"
+	fi
+	cat >"$tmp/bin/pacman" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"${PACMAN_LOG:?}"
+exit 0
+EOF
+	chmod +x "$tmp/bin/pacman"
 
 	mkdir -p "$tmp/sysroot-keep/etc/X11/xorg.conf.d"
 	printf 'local nvidia edit\n' >"$tmp/sysroot-keep/etc/X11/xorg.conf.d/20-nvidia.conf"

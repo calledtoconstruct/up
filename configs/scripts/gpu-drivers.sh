@@ -51,25 +51,34 @@ gpu_driver_packages() {
 	printf '%s\n' "$pkgs"
 }
 
+gpu_remove_stock_nvidia_xorg() {
+	local dest="$1"
+	if [ -f "$dest/20-nvidia.conf" ] && [ -f "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" ] \
+		&& cmp -s "$dest/20-nvidia.conf" "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf"; then
+		rm -f "$dest/20-nvidia.conf"
+	fi
+}
+
 gpu_driver_configure() {
 	local lines dest
 	lines=$(gpu_lines)
+	dest="${SYSROOT}/etc/X11/xorg.conf.d"
+	# Hybrid laptops keep the Intel or AMD display driver. Forcing nvidia
+	# in Xorg breaks the panel when NVIDIA is only a 3D controller.
+	# This cleanup does not depend on nvidia-open or a successful package install.
+	if has_vendor "$lines" 'NVIDIA|10de' && ! nvidia_is_display "$lines"; then
+		gpu_remove_stock_nvidia_xorg "$dest"
+	fi
 	if ! has_vendor "$lines" 'NVIDIA|10de' || ! nvidia_open_supported "$lines"; then
 		return 0
 	fi
 	dest="${SYSROOT}/etc/modprobe.d"
 	mkdir -p "$dest"
 	printf '%s\n' 'blacklist nouveau' 'options nouveau modeset=0' >"$dest/blacklist-nouveau.conf"
-	# Hybrid laptops keep the Intel or AMD display driver. Forcing nvidia
-	# in Xorg breaks the panel when NVIDIA is only a 3D controller.
-	dest="${SYSROOT}/etc/X11/xorg.conf.d"
 	if ! nvidia_is_display "$lines"; then
-		if [ -f "$dest/20-nvidia.conf" ] && [ -f "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" ] \
-			&& cmp -s "$dest/20-nvidia.conf" "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf"; then
-			rm -f "$dest/20-nvidia.conf"
-		fi
 		return 0
 	fi
+	dest="${SYSROOT}/etc/X11/xorg.conf.d"
 	mkdir -p "$dest"
 	if [ ! -f "$dest/20-nvidia.conf" ] && [ -f "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" ]; then
 		cp "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" "$dest/20-nvidia.conf"
@@ -77,11 +86,12 @@ gpu_driver_configure() {
 }
 
 gpu_driver_install() {
-	local pkgs
+	local pkgs status=0
 	pkgs=$(gpu_driver_packages)
 	# shellcheck disable=SC2086
-	pacman -S --noconfirm --needed $pkgs
+	pacman -S --noconfirm --needed $pkgs || status=$?
 	gpu_driver_configure
+	return "$status"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
