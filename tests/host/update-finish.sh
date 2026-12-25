@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp=$(mktemp -d)
-trap 'pkill -f "$tmp/upquick" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+trap 'pkill -f "$tmp/upquick" >/dev/null 2>&1 || true; pkill -f "$tmp/clipboard-watch" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
 
 fail=0
 ok() { printf 'OK  %s\n' "$1"; }
@@ -37,6 +37,20 @@ export HOME="$tmp/home"
 export XDG_RUNTIME_DIR="$tmp/run"
 export UP_FINISH_LAUNCH="$tmp/launch.sh"
 export UP_FINISH_LOG="$tmp/finish.log"
+export UP_NIGHT_LIGHT="$tmp/night-light"
+export UP_CLIPBOARD_WATCH="$tmp/clipboard-watch"
+export UP_WATCH_PID="$tmp/watch.pid"
+export UP_NIGHT_LOG="$tmp/night.log"
+cat >"$tmp/night-light" <<'EOF'
+#!/bin/bash
+printf 'night %s\n' "$*" >>"${UP_NIGHT_LOG:?}"
+EOF
+cat >"$tmp/clipboard-watch" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$$" >"${UP_WATCH_PID:?}"
+sleep 30
+EOF
+chmod +x "$tmp/night-light" "$tmp/clipboard-watch"
 
 cat >"$tmp/launch.sh" <<'EOF'
 #!/bin/bash
@@ -119,10 +133,29 @@ else
 	bad "finish restarted the bar when nothing was needed"
 fi
 
-if grep -q 'up-clipboard-watch' "$finish" && grep -q 'up-night-light --restore' "$finish"; then
-	ok "finish starts the clipboard watcher and restores night light"
+pkill -f "$tmp/clipboard-watch" >/dev/null 2>&1 || true
+: >"$UP_NIGHT_LOG"
+rm -f "$UP_WATCH_PID"
+bash -c 'source "$1"; update_finish_session_helpers' _ "$finish"
+if grep -q 'night --restore' "$UP_NIGHT_LOG"; then
+	ok "finish restores night light"
 else
-	bad "finish leaves night light and clipboard history for the next login"
+	bad "finish did not restore night light"
+fi
+if [ -f "$UP_WATCH_PID" ] && kill -0 "$(cat "$UP_WATCH_PID")" 2>/dev/null; then
+	ok "finish starts the clipboard watcher"
+else
+	bad "finish did not start the clipboard watcher"
+fi
+watch_pid=$(cat "$UP_WATCH_PID" 2>/dev/null || true)
+sleep 0.2
+if [ -n "$watch_pid" ] && kill -0 "$watch_pid" 2>/dev/null; then
+	ok "the clipboard watcher survives the update process exiting"
+else
+	bad "the clipboard watcher died with the update process"
+fi
+if [ -n "$watch_pid" ]; then
+	kill "$watch_pid" >/dev/null 2>&1 || true
 fi
 
 kill "$bar_pid" >/dev/null 2>&1 || true

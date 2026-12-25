@@ -157,6 +157,17 @@ if [ -x "$helper" ]; then
 		ok "hybrid install leaves the Intel display driver in place"
 	fi
 
+	mkdir -p "$tmp/sysroot-hybrid-upgrade/etc/X11/xorg.conf.d"
+	cp "$ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" \
+		"$tmp/sysroot-hybrid-upgrade/etc/X11/xorg.conf.d/20-nvidia.conf"
+	PATH="$tmp/bin:$PATH" FAKE_LSPCI="$tmp/hybrid.pci" PACMAN_LOG="$tmp/pacman.log" \
+		UP_GPU_SYSROOT="$tmp/sysroot-hybrid-upgrade" "$helper" --configure
+	if [ -f "$tmp/sysroot-hybrid-upgrade/etc/X11/xorg.conf.d/20-nvidia.conf" ]; then
+		bad "hybrid upgrade kept the stock NVIDIA Xorg file"
+	else
+		ok "hybrid upgrade removes the stock NVIDIA Xorg file"
+	fi
+
 	mkdir -p "$tmp/sysroot-keep/etc/X11/xorg.conf.d"
 	printf 'local nvidia edit\n' >"$tmp/sysroot-keep/etc/X11/xorg.conf.d/20-nvidia.conf"
 	PATH="$tmp/bin:$PATH" FAKE_LSPCI="$tmp/rtx3060.pci" PACMAN_LOG="$tmp/pacman.log" \

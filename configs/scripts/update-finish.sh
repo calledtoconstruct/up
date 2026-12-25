@@ -102,26 +102,28 @@ update_finish_reboot() {
 }
 
 update_finish_session_helpers() {
-	local user home uid
+	local user home uid night watch
 	user=$(update_finish_user) || return 0
 	home=$(getent passwd "$user" | cut -d: -f6)
 	uid=$(id -u "$user")
 	[ -n "$home" ] || return 0
-	if [ -x /usr/local/bin/up-night-light ]; then
+	night="${UP_NIGHT_LIGHT:-/usr/local/bin/up-night-light}"
+	watch="${UP_CLIPBOARD_WATCH:-/usr/local/bin/up-clipboard-watch}"
+	if [ -x "$night" ]; then
 		if [ "$(id -u)" -eq 0 ]; then
 			sudo -u "$user" -- env HOME="$home" USER="$user" DISPLAY="${DISPLAY:-:0}" \
-				XDG_RUNTIME_DIR="/run/user/$uid" /usr/local/bin/up-night-light --restore || true
+				XDG_RUNTIME_DIR="/run/user/$uid" "$night" --restore || true
 		else
-			/usr/local/bin/up-night-light --restore || true
+			"$night" --restore || true
 		fi
 	fi
-	if [ -x /usr/local/bin/up-clipboard-watch ] && ! pgrep -u "$user" -f up-clipboard-watch >/dev/null 2>&1; then
+	if [ -x "$watch" ] && ! pgrep -u "$user" -f "$watch" >/dev/null 2>&1; then
 		if [ "$(id -u)" -eq 0 ]; then
 			sudo -u "$user" -- env HOME="$home" USER="$user" DISPLAY="${DISPLAY:-:0}" \
-				XDG_RUNTIME_DIR="/run/user/$uid" /usr/local/bin/up-clipboard-watch \
-				>/dev/null 2>&1 &
+				XDG_RUNTIME_DIR="/run/user/$uid" \
+				setsid -f "$watch" >/dev/null 2>&1 || true
 		else
-			/usr/local/bin/up-clipboard-watch >/dev/null 2>&1 &
+			setsid -f "$watch" >/dev/null 2>&1 || true
 		fi
 	fi
 }

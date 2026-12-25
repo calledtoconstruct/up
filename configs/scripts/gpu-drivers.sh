@@ -62,10 +62,14 @@ gpu_driver_configure() {
 	printf '%s\n' 'blacklist nouveau' 'options nouveau modeset=0' >"$dest/blacklist-nouveau.conf"
 	# Hybrid laptops keep the Intel or AMD display driver. Forcing nvidia
 	# in Xorg breaks the panel when NVIDIA is only a 3D controller.
+	dest="${SYSROOT}/etc/X11/xorg.conf.d"
 	if ! nvidia_is_display "$lines"; then
+		if [ -f "$dest/20-nvidia.conf" ] && [ -f "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" ] \
+			&& cmp -s "$dest/20-nvidia.conf" "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf"; then
+			rm -f "$dest/20-nvidia.conf"
+		fi
 		return 0
 	fi
-	dest="${SYSROOT}/etc/X11/xorg.conf.d"
 	mkdir -p "$dest"
 	if [ ! -f "$dest/20-nvidia.conf" ] && [ -f "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" ]; then
 		cp "$UP_ROOT/configs/X11/xorg.conf.d/20-nvidia.conf" "$dest/20-nvidia.conf"
