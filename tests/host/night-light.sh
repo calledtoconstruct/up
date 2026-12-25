@@ -230,6 +230,69 @@ else
 	bad "night light multiply lifted the dark bar: ${bar:-missing}"
 fi
 
+# An opaque pixmap snapshot hid unfocused transparency. A focused
+# translucent window over wallpaper must stay a blend, and an unfocused
+# window must stay lighter than the focused one.
+focused=$(printf '%s\n' "$self" | awk '/^focused / {print $2, $3, $4}')
+unfocused=$(printf '%s\n' "$self" | awk '/^unfocused / {print $2, $3, $4}')
+focused_r=$(printf '%s\n' "$focused" | awk '{print $1}')
+unfocused_r=$(printf '%s\n' "$unfocused" | awk '{print $1}')
+if [ -n "$focused_r" ] && [ "$focused" != "14 22 40" ] && [ "$focused_r" -gt 14 ]; then
+	ok "night light keeps a translucent window blended with the wallpaper"
+else
+	bad "night light painted a translucent window opaque: ${focused:-missing}"
+fi
+if [ -n "$unfocused_r" ] && [ -n "$focused_r" ] && [ "$unfocused_r" -gt "$focused_r" ]; then
+	ok "night light keeps an unfocused window lighter than a focused one"
+else
+	bad "night light lost unfocused transparency: focused=${focused:-missing} unfocused=${unfocused:-missing}"
+fi
+
+# A failed first grab must not map empty overlay windows.
+ready=$(python3 - "$tint" <<'PY'
+import importlib.machinery
+import sys
+
+path = sys.argv[1]
+loader = importlib.machinery.SourceFileLoader("up_night_light_tint", path)
+mod = loader.load_module()
+if not hasattr(mod, "overlay_ready"):
+    print("missing")
+elif mod.overlay_ready([]) or mod.overlay_ready([None, None, None]):
+    print("blank-ready")
+elif not mod.overlay_ready(["crop", "crop", "crop"]):
+    print("crop-blocked")
+else:
+    print("ok")
+PY
+)
+if [ "$ready" = "ok" ]; then
+	ok "a failed desktop grab does not map blank overlays"
+else
+	bad "a failed desktop grab still maps blank overlays: $ready"
+fi
+
+# The opaque overlay hides live windows, so the next capture cannot wait
+# half a second after the previous one finishes.
+delay=$(python3 - "$tint" <<'PY'
+import importlib.machinery
+import sys
+
+path = sys.argv[1]
+loader = importlib.machinery.SourceFileLoader("up_night_light_tint", path)
+mod = loader.load_module()
+if not hasattr(mod, "next_refresh_delay_ms"):
+    print("missing")
+else:
+    print(mod.next_refresh_delay_ms())
+PY
+)
+if [ -n "$delay" ] && [ "$delay" != "missing" ] && [ "$delay" -lt 100 ]; then
+	ok "night light recaptures the desktop without a half-second wait"
+else
+	bad "night light still waits to refresh the covered desktop: ${delay:-missing}"
+fi
+
 # Hiding the overlay to recapture leaves the screen cool, and a grab that
 # still contains the overlay multiplies the tint again. Refresh from the
 # wallpaper pixmap and the windows under the overlay, and keep it mapped.

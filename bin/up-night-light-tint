@@ -13,8 +13,17 @@ PID_NAME = "up-night-light-tint.pid"
 LOCK_NAME = "up-night-light-tint.lock"
 # 3500K-ish channel multipliers. Red stays, blue drops, black stays black.
 MUL = (1.0, 0.74, 0.42)
-REFRESH_MS = 500
+REFRESH_MS = 40
 TINT_CLASS = "Up-night-light-tint"
+SOLID_CLASSES = {
+    "UpQuickBar",
+    "UpQuickSurface",
+    "Polybar",
+    "i3bar",
+    "Dunst",
+}
+UNFOCUSED_OPACITY = 0.85
+UNFOCUSED_DIM = 0.15
 
 
 def runtime_dir():
@@ -83,6 +92,41 @@ def wait_for_pid(pid, timeout=2.0):
 
 def layout_changed(old, new):
     return tuple(tuple(item) for item in old) != tuple(tuple(item) for item in new)
+
+
+def overlay_ready(crops):
+    return bool(crops) and all(crop is not None for crop in crops)
+
+
+def next_refresh_delay_ms():
+    return REFRESH_MS
+
+
+def window_effects(focused, solid=False, fullscreen=False):
+    if focused or solid or fullscreen:
+        return 1.0, 0.0
+    return UNFOCUSED_OPACITY, UNFOCUSED_DIM
+
+
+def blend_over(dst, src):
+    sr, sg, sb, sa = src
+    dr, dg, db = dst
+    alpha = sa / 255.0
+    return (
+        int(sr * alpha + dr * (1.0 - alpha) + 0.5),
+        int(sg * alpha + dg * (1.0 - alpha) + 0.5),
+        int(sb * alpha + db * (1.0 - alpha) + 0.5),
+    )
+
+
+def apply_effects_pixel(src, opacity, dim):
+    r, g, b, a = src
+    return (
+        int(r * (1.0 - dim)),
+        int(g * (1.0 - dim)),
+        int(b * (1.0 - dim)),
+        int(a * opacity),
+    )
 
 
 def stop_tint():
@@ -162,11 +206,17 @@ def self_test():
     white = pixel_at(surface, 2, 0)
     left = pixel_at(surface, 0, 1)
     right = pixel_at(surface, 4, 1)
+    window = (14, 22, 40, 245)
+    focused = blend_over((71, 75, 86), window)
+    opacity, dim = window_effects(False)
+    unfocused = blend_over((112, 101, 95), apply_effects_pixel(window, opacity, dim))
     print("black", *black)
     print("bar", *bar)
     print("white", *white)
     print("left", *left)
     print("right", *right)
+    print("focused", *focused)
+    print("unfocused", *unfocused)
     return 0
 
 
@@ -292,6 +342,8 @@ class DesktopCapture:
         x11.XGetClassHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
         x11.XGetClassHint.restype = ctypes.c_int
         x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        x11.XPending.argtypes = [ctypes.c_void_p]
+        x11.XPending.restype = ctypes.c_int
         self.xcomp.XCompositeNameWindowPixmap.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
         self.xcomp.XCompositeNameWindowPixmap.restype = ctypes.c_ulong
 
@@ -327,6 +379,65 @@ class DesktopCapture:
         if hint.res_name:
             self.x11.XFree(hint.res_name)
         return name
+
+    def parent_of(self, win):
+        root_ret = ctypes.c_ulong()
+        parent_ret = ctypes.c_ulong()
+        kids = ctypes.POINTER(ctypes.c_ulong)()
+        n = ctypes.c_uint()
+        if not self.x11.XQueryTree(
+            self.dpy, win, ctypes.byref(root_ret), ctypes.byref(parent_ret),
+            ctypes.byref(kids), ctypes.byref(n),
+        ):
+            return 0
+        if kids:
+            self.x11.XFree(kids)
+        return int(parent_ret.value)
+
+    def prop_window(self, atom_name):
+        atom = self.x11.XInternAtom(self.dpy, atom_name, 0)
+        actual_type = ctypes.c_ulong()
+        actual_format = ctypes.c_int()
+        nitems = ctypes.c_ulong()
+        bytes_after = ctypes.c_ulong()
+        data = ctypes.POINTER(ctypes.c_ubyte)()
+        status = self.x11.XGetWindowProperty(
+            self.dpy, self.root, atom, 0, 1, 0, 0,
+            ctypes.byref(actual_type), ctypes.byref(actual_format),
+            ctypes.byref(nitems), ctypes.byref(bytes_after), ctypes.byref(data),
+        )
+        if status != 0 or not data or nitems.value < 1 or actual_format.value != 32:
+            return 0
+        val = int(ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[0])
+        self.x11.XFree(data)
+        return val
+
+    def toplevel(self, win):
+        cur = win
+        for _ in range(8):
+            parent = self.parent_of(cur)
+            if parent in (0, self.root):
+                return cur
+            cur = parent
+        return win
+
+    def family(self, win):
+        out = {win}
+        stack = [win]
+        while stack:
+            cur = stack.pop()
+            for kid in self.children(cur):
+                if kid not in out:
+                    out.add(kid)
+                    stack.append(kid)
+        cur = win
+        for _ in range(8):
+            parent = self.parent_of(cur)
+            if parent in (0, self.root):
+                break
+            out.add(parent)
+            cur = parent
+        return out
 
     def wallpaper_id(self):
         atom = self.x11.XInternAtom(self.dpy, b"_XROOTPMAP_ID", 0)
@@ -374,14 +485,17 @@ class DesktopCapture:
             img = ctypes.cast(img_ptr, ctypes.POINTER(XImage)).contents
             if not img.data or img.bits_per_pixel < 24:
                 return None
-            surf = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
             buf = surf.get_data()
             stride = surf.get_stride()
             src = (ctypes.c_ubyte * (img.bytes_per_line * height)).from_address(img.data)
-            if stride == img.bytes_per_line and img.bits_per_pixel == 32:
+            bpp = img.bits_per_pixel // 8
+            if stride == img.bytes_per_line and bpp == 4:
                 buf[:] = bytes(src)
+                if img.depth != 32:
+                    for i in range(3, len(buf), 4):
+                        buf[i] = 255
             else:
-                bpp = img.bits_per_pixel // 8
                 for y in range(height):
                     for x in range(width):
                         si = y * img.bytes_per_line + x * bpp
@@ -389,37 +503,121 @@ class DesktopCapture:
                         buf[di] = src[si]
                         buf[di + 1] = src[si + 1]
                         buf[di + 2] = src[si + 2]
-                        buf[di + 3] = 255
+                        if bpp >= 4 and img.depth == 32:
+                            buf[di + 3] = src[si + 3]
+                        else:
+                            buf[di + 3] = 255
             surf.mark_dirty()
             return surf
         finally:
             self.x11.XDestroyImage(img_ptr)
 
-    def paint_window(self, cr, win, abs_x, abs_y, skip_ids):
+    def parent_covers_child(self, parent_surf, kid, kattrs):
+        if kattrs.map_state != 2 or kattrs.width <= 1 or kattrs.height <= 1:
+            return False
+        if kattrs.x < 0 or kattrs.y < 0:
+            return False
+        if kattrs.x >= parent_surf.get_width() or kattrs.y >= parent_surf.get_height():
+            return False
+        drawable = kid
+        pixmap = self.xcomp.XCompositeNameWindowPixmap(self.dpy, kid)
+        self.x11.XSync(self.dpy, 0)
+        if pixmap and self.geometry(pixmap) == (kattrs.width, kattrs.height):
+            drawable = pixmap
+        else:
+            if pixmap:
+                self.x11.XFreePixmap(self.dpy, pixmap)
+            pixmap = 0
+        child = self.surface_from_drawable(drawable, kattrs.width, kattrs.height)
+        if pixmap:
+            self.x11.XFreePixmap(self.dpy, pixmap)
+        if child is None:
+            return False
+        px = min(kattrs.width - 1, max(0, kattrs.width // 2))
+        py = min(kattrs.height - 1, max(0, kattrs.height // 2))
+        parent_surf.flush()
+        child.flush()
+        parent = parent_surf.get_data()
+        child_data = child.get_data()
+        pi = (kattrs.y + py) * parent_surf.get_stride() + (kattrs.x + px) * 4
+        ci = py * child.get_stride() + px * 4
+        if pi < 0 or pi + 3 >= len(parent) or ci + 3 >= len(child_data):
+            return False
+        return (
+            abs(parent[pi] - child_data[ci]) <= 2
+            and abs(parent[pi + 1] - child_data[ci + 1]) <= 2
+            and abs(parent[pi + 2] - child_data[ci + 2]) <= 2
+        )
+
+    def apply_effects(self, surf, opacity, dim):
+        if opacity >= 0.999 and dim <= 0.001:
+            return surf
+        surf.flush()
+        raw = bytes(surf.get_data())
+        scale_rgb = (1.0 - dim) * opacity
+        lut_rgb = bytes(min(255, int(i * scale_rgb)) for i in range(256))
+        lut_a = bytes(min(255, int(i * opacity)) for i in range(256))
+        out = bytearray(len(raw))
+        out[0::4] = raw[0::4].translate(lut_rgb)
+        out[1::4] = raw[1::4].translate(lut_rgb)
+        out[2::4] = raw[2::4].translate(lut_rgb)
+        out[3::4] = raw[3::4].translate(lut_a)
+        surf.get_data()[:] = out
+        surf.mark_dirty()
+        return surf
+
+    def paint_window(self, cr, win, abs_x, abs_y, skip_ids, focus_ids):
         attrs = self.attrs(win)
         if attrs is None:
             return
         if attrs.map_state != 2 or attrs.depth < 24 or attrs.width <= 1 or attrs.height <= 1:
+            for kid in self.children(win):
+                kattrs = self.attrs(kid)
+                if kattrs is None:
+                    continue
+                self.paint_window(
+                    cr, kid, abs_x + kattrs.x, abs_y + kattrs.y, skip_ids, focus_ids
+                )
             return
         if win in skip_ids or self.class_name(win) == TINT_CLASS:
             return
         drawable = win
         pixmap = self.xcomp.XCompositeNameWindowPixmap(self.dpy, win)
+        self.x11.XSync(self.dpy, 0)
         if pixmap and self.geometry(pixmap) == (attrs.width, attrs.height):
             drawable = pixmap
         else:
+            if pixmap:
+                self.x11.XFreePixmap(self.dpy, pixmap)
             pixmap = 0
         surf = self.surface_from_drawable(drawable, attrs.width, attrs.height)
         if pixmap:
             self.x11.XFreePixmap(self.dpy, pixmap)
+        covered = set()
         if surf is not None:
+            for kid in self.children(win):
+                if self.class_name(kid) in SOLID_CLASSES:
+                    continue
+                kattrs = self.attrs(kid)
+                if kattrs is not None and self.parent_covers_child(surf, kid, kattrs):
+                    covered.add(kid)
+            top = self.toplevel(win)
+            cls = self.class_name(win)
+            solid = cls in SOLID_CLASSES or self.class_name(top) in SOLID_CLASSES
+            focused = win in focus_ids or top in focus_ids
+            opacity, dim = window_effects(focused, solid=solid)
+            self.apply_effects(surf, opacity, dim)
             cr.set_source_surface(surf, abs_x, abs_y)
             cr.paint()
         for kid in self.children(win):
+            if kid in covered:
+                continue
             kattrs = self.attrs(kid)
             if kattrs is None:
                 continue
-            self.paint_window(cr, kid, abs_x + kattrs.x, abs_y + kattrs.y, skip_ids)
+            self.paint_window(
+                cr, kid, abs_x + kattrs.x, abs_y + kattrs.y, skip_ids, focus_ids
+            )
 
     def grab(self, skip_ids):
         import cairo
@@ -432,16 +630,18 @@ class DesktopCapture:
         wall_surf = self.surface_from_drawable(wall, width, height)
         if wall_surf is None:
             return None
-        canvas = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+        canvas = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
         cr = cairo.Context(canvas)
         cr.set_source_surface(wall_surf, 0, 0)
         cr.paint()
         self.x11.XSync(self.dpy, 0)
+        active = self.prop_window(b"_NET_ACTIVE_WINDOW")
+        focus_ids = self.family(active) if active else set()
         for kid in self.children(self.root):
             attrs = self.attrs(kid)
             if attrs is None:
                 continue
-            self.paint_window(cr, kid, attrs.x, attrs.y, skip_ids)
+            self.paint_window(cr, kid, attrs.x, attrs.y, skip_ids, focus_ids)
         canvas.flush()
         return canvas
 
@@ -534,7 +734,12 @@ def run_overlay():
             if gdk_win is not None:
                 gdk_win.raise_()
 
+    def current_crops():
+        return [getattr(win, "_night_crop", None) for win in windows]
+
     def show_windows():
+        if not overlay_ready(current_crops()):
+            return
         for win in windows:
             win.show_all()
             gdk_win = win.get_window()
@@ -584,13 +789,14 @@ def run_overlay():
                 rebuild_windows(geos)
                 show_windows()
             apply_frame(tint_pixbuf(grab_desktop()))
+            show_windows()
             for win in windows:
                 gdk_win = win.get_window()
                 if gdk_win is not None:
                     gdk_win.raise_()
         finally:
             busy["refresh"] = False
-            GLib.timeout_add(REFRESH_MS, refresh)
+            GLib.timeout_add(next_refresh_delay_ms(), refresh)
         return False
 
     display = Gdk.Display.get_default()
@@ -619,7 +825,7 @@ def run_overlay():
 
     signal.signal(signal.SIGTERM, quit_loop)
     signal.signal(signal.SIGINT, quit_loop)
-    GLib.timeout_add(REFRESH_MS, refresh)
+    GLib.timeout_add(next_refresh_delay_ms(), refresh)
     Gtk.main()
     for win in windows:
         win.destroy()
