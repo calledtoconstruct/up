@@ -116,6 +116,36 @@ def child_effects(parent_applied, focused, solid=False, fullscreen=False, menu=F
     return window_effects(focused, solid=solid, fullscreen=fullscreen, menu=menu, dim=dim)
 
 
+MENU_TYPE_NAMES = {
+    "_NET_WM_WINDOW_TYPE_MENU",
+    "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU",
+    "_NET_WM_WINDOW_TYPE_POPUP_MENU",
+    "_NET_WM_WINDOW_TYPE_UTILITY",
+}
+
+
+def frame_or_child_is_menu(frame_names, child_name_lists):
+    if MENU_TYPE_NAMES.intersection(frame_names):
+        return True
+    for names in child_name_lists:
+        if MENU_TYPE_NAMES.intersection(names):
+            return True
+    return False
+
+
+def fade_rgb(rgb, opacity, dim):
+    if opacity >= 0.999 and dim <= 0.001:
+        return tuple(rgb)
+    scale_rgb = (1.0 - dim) * opacity
+    return tuple(int(channel * scale_rgb) for channel in rgb)
+
+
+def composed_child_rgb(rgb, focused=False, dim=None, menu=False):
+    # Paint the child into the parent first, then fade the composed window once.
+    opacity, fade = window_effects(focused, menu=menu, dim=dim)
+    return fade_rgb(rgb, opacity, fade)
+
+
 def read_inactive_dim(text=None):
     if text is None:
         path = os.path.join(
@@ -478,17 +508,23 @@ class DesktopCapture:
                 return True
         return False
 
-    def is_menu(self, win):
-        menu_types = {
-            self.atom(b"_NET_WM_WINDOW_TYPE_MENU"),
-            self.atom(b"_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"),
-            self.atom(b"_NET_WM_WINDOW_TYPE_POPUP_MENU"),
-            self.atom(b"_NET_WM_WINDOW_TYPE_UTILITY"),
+    def window_type_names(self, win):
+        names = {
+            self.atom(b"_NET_WM_WINDOW_TYPE_MENU"): "_NET_WM_WINDOW_TYPE_MENU",
+            self.atom(b"_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"): "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU",
+            self.atom(b"_NET_WM_WINDOW_TYPE_POPUP_MENU"): "_NET_WM_WINDOW_TYPE_POPUP_MENU",
+            self.atom(b"_NET_WM_WINDOW_TYPE_UTILITY"): "_NET_WM_WINDOW_TYPE_UTILITY",
+            self.atom(b"_NET_WM_WINDOW_TYPE_NORMAL"): "_NET_WM_WINDOW_TYPE_NORMAL",
         }
-        for item in (win, self.toplevel(win)):
-            if menu_types.intersection(self.prop_atoms(item, b"_NET_WM_WINDOW_TYPE")):
-                return True
-        return False
+        found = []
+        for atom in self.prop_atoms(win, b"_NET_WM_WINDOW_TYPE"):
+            found.append(names.get(atom, str(atom)))
+        return found
+
+    def is_menu(self, win):
+        frame_names = self.window_type_names(win) + self.window_type_names(self.toplevel(win))
+        child_names = [self.window_type_names(kid) for kid in self.children(win)]
+        return frame_or_child_is_menu(frame_names, child_names)
 
     def toplevel(self, win):
         cur = win
@@ -704,7 +740,7 @@ class DesktopCapture:
                     continue
                 self.paint_window(
                     child_cr, kid, kattrs.x, kattrs.y, skip_ids, focus_ids,
-                    False, dim,
+                    True, dim,
                 )
             top = self.toplevel(win)
             cls = self.class_name(win)

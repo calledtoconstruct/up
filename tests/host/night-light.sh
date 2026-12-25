@@ -321,6 +321,44 @@ else
 	bad "night light hid a child from a center-pixel match: center=${center_only:-missing} all=${all_match:-missing}"
 fi
 
+# i3 paints the frame, while the menu or utility type stays on the client.
+# A composed child must also be faded with its parent, not once as a child
+# and again as part of the parent.
+compose=$(python3 - "$tint" <<'PY'
+import importlib.machinery
+import sys
+
+path = sys.argv[1]
+loader = importlib.machinery.SourceFileLoader("up_night_light_tint", path)
+mod = loader.load_module()
+need = ("frame_or_child_is_menu", "composed_child_rgb")
+missing = [name for name in need if not hasattr(mod, name)]
+if missing:
+    print("missing", ",".join(missing))
+    raise SystemExit(0)
+print("frame_menu", int(bool(mod.frame_or_child_is_menu([], [["_NET_WM_WINDOW_TYPE_UTILITY"]]))))
+print("frame_normal", int(bool(mod.frame_or_child_is_menu([], [["_NET_WM_WINDOW_TYPE_NORMAL"]]))))
+print("child_once", *mod.composed_child_rgb((200, 40, 40), False, 0.15))
+print("child_focus", *mod.composed_child_rgb((200, 40, 40), True, 0.15))
+print("child_menu", *mod.composed_child_rgb((200, 40, 40), False, 0.15, menu=True))
+PY
+)
+frame_menu=$(printf '%s\n' "$compose" | awk '/^frame_menu / {print $2}')
+frame_normal=$(printf '%s\n' "$compose" | awk '/^frame_normal / {print $2}')
+child_once=$(printf '%s\n' "$compose" | awk '/^child_once / {print $2, $3, $4}')
+child_focus=$(printf '%s\n' "$compose" | awk '/^child_focus / {print $2, $3, $4}')
+child_menu=$(printf '%s\n' "$compose" | awk '/^child_menu / {print $2, $3, $4}')
+if [ "$frame_menu" = "1" ] && [ "$frame_normal" = "0" ]; then
+	ok "night light treats a reparented utility window as a menu"
+else
+	bad "night light missed a reparented utility window: menu=${frame_menu:-missing} normal=${frame_normal:-missing}"
+fi
+if [ "$child_once" = "144 28 28" ] && [ "$child_focus" = "200 40 40" ] && [ "$child_menu" = "200 40 40" ]; then
+	ok "night light fades a composed child window only once"
+else
+	bad "night light faded a composed child twice: once=${child_once:-missing} focus=${child_focus:-missing} menu=${child_menu:-missing}"
+fi
+
 # A failed first grab must not map empty overlay windows.
 ready=$(python3 - "$tint" <<'PY'
 import importlib.machinery
