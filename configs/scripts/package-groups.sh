@@ -38,6 +38,26 @@ ESSENTIAL_PACKAGES="
     systemd
     "
 
+# Keep a machine that fell back to stock Xorg on that stack.
+essential_packages_for_machine() {
+    local pkgs="$ESSENTIAL_PACKAGES"
+    local stack=""
+    if [ -f /root/up/.display-stack ]; then
+        stack=$(sed -n 's/^DISPLAY_STACK=//p' /root/up/.display-stack | head -n1)
+    fi
+    if [ "$stack" != xorg ] && command -v pacman >/dev/null 2>&1; then
+        if pacman -Q xorg-server >/dev/null 2>&1 && ! pacman -Q xlibre-xserver >/dev/null 2>&1; then
+            stack=xorg
+        fi
+    fi
+    if [ "$stack" = xorg ]; then
+        pkgs=$(printf '%s\n' "$pkgs" | sed \
+            -e 's/xlibre-xserver/xorg-server/g' \
+            -e 's/xlibre-input-libinput/xf86-input-libinput/g')
+    fi
+    printf '%s\n' "$pkgs"
+}
+
 # System packages - functional tools for desktop operation
 # Failure is logged but installation continues
 SYSTEM_PACKAGES="
@@ -55,6 +75,12 @@ SYSTEM_PACKAGES="
     power-profiles-daemon \
     python \
     ffmpeg \
+    gst-libav gst-plugin-pipewire gst-plugin-va \
+    gst-plugins-bad gst-plugins-base gst-plugins-good gst-plugins-ugly \
+    cups cups-pdf cups-pk-helper avahi nss-mdns system-config-printer \
+    sane sane-airscan ipp-usb simple-scan \
+    timeshift fprintd \
+    redshift clipnotify \
     ufw \
     gpick \
     qalculate-gtk

@@ -177,21 +177,11 @@ echo "DISPLAY_STACK=$DISPLAY_STACK" > /root/up/.display-stack
 log_info "Display stack: $DISPLAY_STACK"
 
 update_phase 9 "Essential Packages"
-update_progress 16 "$PROGRESS_TOTAL" "Checking NVIDIA driver selection..."
-NVIDIA_PKGS=""
-nvidia_choice=$(read_input "nvidia_drivers" "no")
-if [[ "$nvidia_choice" =~ ^[Yy][Ee][Ss]$ ]]; then
-  # nvidia-open is Turing+ (GTX 16 / RTX). 2010–2018 cards need proprietary nvidia.
-  nvidia_kmod="nvidia"
-  nvidia_lspci=$(lspci 2>/dev/null | grep -iE 'VGA|3D' | grep -i nvidia || true)
-  if echo "$nvidia_lspci" | grep -qiE 'RTX|GTX 16|TU1|GA1|AD1|GB2'; then
-    nvidia_kmod="nvidia-open"
-  fi
-  NVIDIA_PKGS="$nvidia_kmod nvidia-utils nvidia-settings"
-  log_info "NVIDIA driver package: $nvidia_kmod"
-  echo 'blacklist nouveau' >/etc/modprobe.d/blacklist-nouveau.conf
-  echo 'options nouveau modeset=0' >>/etc/modprobe.d/blacklist-nouveau.conf
-fi
+update_progress 16 "$PROGRESS_TOTAL" "Detecting GPU drivers..."
+# shellcheck disable=SC1091
+source "$UP_ROOT/configs/scripts/gpu-drivers.sh"
+GPU_PKGS=$(gpu_driver_packages)
+log_info "GPU driver packages: $GPU_PKGS"
 
 update_progress 17 "$PROGRESS_TOTAL" "Updating package database..."
 run_and_log pacman -Syu --noconfirm || true
@@ -205,8 +195,8 @@ if [ "$DISPLAY_STACK" = "xorg" ]; then
     -e 's/xlibre-input-libinput/xf86-input-libinput/g')
   log_info "Using xorg-server + xf86-input-libinput (XLibre fallback)"
 fi
-if [ -n "$NVIDIA_PKGS" ]; then
-  ALL_ESSENTIAL="$ALL_ESSENTIAL $NVIDIA_PKGS"
+if [ -n "$GPU_PKGS" ]; then
+  ALL_ESSENTIAL="$ALL_ESSENTIAL $GPU_PKGS"
 fi
 
 update_progress 18 "$PROGRESS_TOTAL" "Installing essential packages..."
@@ -429,7 +419,7 @@ if [ -d "$CONFIG_DIR/local/share/applications" ]; then
   done
 fi
 
-[ -n "$NVIDIA_PKGS" ] && deploy_system "$CONFIG_DIR/X11/xorg.conf.d/20-nvidia.conf" "/etc/X11/xorg.conf.d/20-nvidia.conf"
+gpu_driver_configure
 
 # Default plugins come from the plugin repository. No sidecar there means
 # that plugin is not installed.
@@ -582,6 +572,14 @@ enable_service_safe pipewire --user
 enable_service_safe pipewire-pulse --user
 enable_service_safe wireplumber --user
 enable_service_safe lightdm
+enable_service_safe cups
+enable_service_safe avahi-daemon
+
+# shellcheck disable=SC1091
+source "$UP_ROOT/configs/scripts/desktop-extras.sh"
+setup_nss_mdns
+setup_fingerprint_pam
+setup_timeshift_config || log_warning "Timeshift config skipped"
 
 # Firewall defaults (non-fatal)
 # shellcheck disable=SC1091

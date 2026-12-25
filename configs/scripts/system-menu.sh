@@ -123,14 +123,19 @@ menu_options() {
                 "  Audio" \
                 "  WiFi" \
                 "󰂯  Bluetooth" \
+                "󰐲  Printers" \
+                "󰚫  Scanner" \
                 "󱐋  Power Profile" \
                 "󰏖  Plugins" \
                 "󰹑  Bar order" \
                 "󰔎  Night Light" \
+                "󰅍  Clipboard" \
                 "󰍹  Display Scale" \
                 "  Idle Lock" \
                 "  Ready Sound" \
                 "  Login Screen" \
+                "󰁯  Snapshots" \
+                "󰈷  Fingerprint" \
                 "👤  Add User" \
                 "󰚩  Agent" \
                 "󰯃  Crash capture"
@@ -243,6 +248,8 @@ handle_menu_choice() {
                 *Audio*)          _dex_or audio-controls.desktop pavucontrol; menu_done ;;
                 *WiFi*)           _dex_or wifi-controls.desktop nm-connection-editor; menu_done ;;
                 *Bluetooth*)      exec "${UPQUICK_BIN:-upquick}" --menu bluetooth ;;
+                *Printers*)       run_command system-config-printer; menu_done ;;
+                *Scanner*)        run_command simple-scan; menu_done ;;
                 *Power*)
                     if [ -x "${HOME}/.local/bin/up-power" ]; then
                         run_command "${HOME}/.local/bin/up-power"
@@ -269,11 +276,14 @@ handle_menu_choice() {
                     fi
                     menu_done
                     ;;
-                *Night*)          run_command up-night-light; menu_done ;;
+                *Night*)          exec "${UPQUICK_BIN:-upquick}" --menu monitors ;;
+                *Clipboard*)      exec "${UPQUICK_BIN:-upquick}" --menu clipboard ;;
                 *Display*)        exec "${UPQUICK_BIN:-upquick}" --menu monitors ;;
                 *Idle*)           run_command up-idle-lock; menu_done ;;
                 *Ready*Sound*)    run_command up-ready-sound; menu_done ;;
                 *Login*)          run_command lightdm-gtk-greeter-settings; menu_done ;;
+                *Snapshots*)      run_command timeshift-gtk; menu_done ;;
+                *Fingerprint*)    run_in_terminal "up-fingerprint"; menu_done ;;
                 *Add*User*)       run_command alacritty -e sudo up-add-user; menu_done ;;
                 *Agent*)          run_command up-default-agent-pick; menu_done ;;
                 *Crash*)          run_in_terminal "up-toggle-crash-capture"; menu_done ;;

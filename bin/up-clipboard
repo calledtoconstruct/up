@@ -1,0 +1,189 @@
+#!/bin/bash
+# Clipboard history. record stores the current clip, copy restores one by index.
+set -euo pipefail
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/up"
+HIST="$STATE_DIR/clipboard.jsonl"
+LOCK="$STATE_DIR/clipboard.lock"
+MAX_ITEMS=20
+MAX_CHARS=4096
+
+mkdir -p "$STATE_DIR"
+chmod 700 "$STATE_DIR"
+
+json_escape() {
+    python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()), end="")'
+}
+
+current_clip() {
+    if ! command -v xclip >/dev/null 2>&1; then
+        return 1
+    fi
+    xclip -selection clipboard -o 2>/dev/null || true
+}
+
+protect_history() {
+    [ -f "$HIST" ] && chmod 600 "$HIST"
+    [ -f "$LOCK" ] && chmod 600 "$LOCK"
+}
+
+latest_text() {
+    if [ ! -f "$HIST" ]; then
+        return 0
+    fi
+    python3 - "$HIST" <<'PY'
+import json, sys
+path = sys.argv[1]
+last = ""
+with open(path, encoding="utf-8") as fh:
+    for line in fh:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict) and isinstance(row.get("text"), str):
+            last = row["text"]
+print(last, end="")
+PY
+}
+
+trim_history() {
+    python3 - "$HIST" "$MAX_ITEMS" <<'PY'
+import json, sys
+path, limit = sys.argv[1], int(sys.argv[2])
+rows = []
+try:
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and isinstance(row.get("text"), str) and row["text"]:
+                rows.append(row["text"])
+except FileNotFoundError:
+    rows = []
+rows = rows[-limit:]
+with open(path, "w", encoding="utf-8") as fh:
+    for text in rows:
+        fh.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
+PY
+}
+
+record() {
+    local clip text_file latest_file
+    clip=$(mktemp)
+    text_file=$(mktemp)
+    latest_file=$(mktemp)
+    current_clip >"$clip" || true
+    python3 - "$clip" "$MAX_CHARS" "$text_file" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+limit = int(sys.argv[2])
+if len(text) > limit:
+    text = text[:limit]
+open(sys.argv[3], "w", encoding="utf-8").write(text)
+PY
+    rm -f "$clip"
+    if [ ! -s "$text_file" ]; then
+        rm -f "$text_file" "$latest_file"
+        return 0
+    fi
+    exec 9>"$LOCK"
+    flock 9
+    latest_text >"$latest_file"
+    if cmp -s "$text_file" "$latest_file"; then
+        rm -f "$text_file" "$latest_file"
+        protect_history
+        return 0
+    fi
+    python3 - "$HIST" "$text_file" <<'PY'
+import json, sys
+path, text = sys.argv[1], open(sys.argv[2], encoding="utf-8").read()
+with open(path, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
+PY
+    rm -f "$text_file" "$latest_file"
+    trim_history
+    protect_history
+}
+
+item_at() {
+    local index="$1"
+    python3 - "$HIST" "$index" <<'PY'
+import json, sys
+path, index = sys.argv[1], int(sys.argv[2])
+rows = []
+try:
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and isinstance(row.get("text"), str) and row["text"]:
+                rows.append(row["text"])
+except FileNotFoundError:
+    raise SystemExit(1)
+rows = list(reversed(rows))
+if index < 0 or index >= len(rows):
+    raise SystemExit(1)
+sys.stdout.write(rows[index])
+PY
+}
+
+copy_item() {
+    local index="$1"
+    local text
+    if ! [[ "$index" =~ ^[0-9]+$ ]]; then
+        echo "copy needs an index" >&2
+        exit 1
+    fi
+    local clip
+    clip=$(mktemp)
+    item_at "$index" >"$clip"
+    xclip -selection clipboard <"$clip"
+    rm -f "$clip"
+}
+
+list_items() {
+    if [ ! -f "$HIST" ]; then
+        return 0
+    fi
+    python3 - "$HIST" <<'PY'
+import json, sys
+rows = []
+with open(sys.argv[1], encoding="utf-8") as fh:
+    for line in fh:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict) and isinstance(row.get("text"), str) and row["text"]:
+            rows.append(row["text"])
+for text in reversed(rows):
+    print(text.replace("\n", " "))
+PY
+}
+
+case "${1:-}" in
+    record) record ;;
+    copy) copy_item "${2:-}" ;;
+    list) list_items ;;
+    *)
+        echo "Usage: $0 record|copy INDEX|list" >&2
+        exit 1
+        ;;
+esac

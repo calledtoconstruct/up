@@ -82,23 +82,6 @@ fi
 AUTO_YES=false
 [[ "${1:-}" == "-y" ]] && AUTO_YES=true
 
-# Original user (for yay, which must not run as root)
-REAL_USER="${SUDO_USER:-}"
-if [ -z "$REAL_USER" ] || [ "$REAL_USER" = "root" ]; then
-    REAL_USER=""
-    for d in /home/*; do
-        [ -d "$d" ] || continue
-        u=$(basename "$d")
-        case "$u" in
-            lost+found) continue ;;
-        esac
-        if id "$u" >/dev/null 2>&1; then
-            REAL_USER="$u"
-            break
-        fi
-    done
-fi
-
 VERSION="unknown"
 [ -f "$UP_ROOT/version" ] && VERSION=$(tr -d '[:space:]' < "$UP_ROOT/version")
 
@@ -226,6 +209,36 @@ EOF
     chmod 644 /etc/profile.d/up-path.sh
 fi
 
+# Timeshift has to be present before the snapshot. Older installs get it here.
+if ! command -v timeshift >/dev/null 2>&1; then
+    echo "→ Installing Timeshift so the update can take a snapshot..."
+    pacman -S --noconfirm --needed timeshift
+fi
+
+# --- Snapshot before packages change ---
+echo "→ Creating a Timeshift snapshot before the update..."
+if ! "$UP_ROOT/bin/up-snapshot"; then
+    echo "Snapshot failed. Update aborted so there is an undo point."
+    exit 1
+fi
+
+# --- Hosted Up packages, signed ---
+# shellcheck disable=SC1091
+source "$UP_ROOT/configs/scripts/up-pkgs.sh"
+echo "→ Configuring the signed up-pkgs repository..."
+setup_up_pkgs_repo
+
+# Upgrade installed packages before adding anything new, so a later
+# pacman -S cannot pull a newer library onto an older system.
+echo "→ Updating system packages (pacman -Syu)..."
+if ! pacman -Syu --noconfirm; then
+    echo "⚠ pacman -Syu reported errors — review output above"
+    PACMAN_FAILED=1
+else
+    PACMAN_FAILED=0
+    echo "→ System packages updated"
+fi
+
 # --- Migrations (skip-and-continue on failure) ---
 MIG_STATE="/var/lib/up/migrations"
 mkdir -p "$MIG_STATE" "$MIG_STATE/skipped"
@@ -272,26 +285,17 @@ else
     done
 fi
 
-# --- System packages ---
-echo "→ Updating system packages (pacman -Syu)..."
-if ! pacman -Syu --noconfirm; then
-    echo "⚠ pacman -Syu reported errors — review output above"
-    PACMAN_FAILED=1
-else
-    PACMAN_FAILED=0
-    echo "→ System packages updated"
-fi
+# --- Default packages a new install already has ---
+echo "→ Installing missing default packages..."
+# shellcheck disable=SC2086
+pacman -S --noconfirm --needed $(essential_packages_for_machine) $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES
+# shellcheck disable=SC2086
+pacman -S --noconfirm --needed $UP_PACKAGES
 
-# --- AUR (must not run as root) ---
-if command -v yay >/dev/null 2>&1; then
-    if [ -n "$REAL_USER" ] && [ "$REAL_USER" != "root" ]; then
-        echo "→ Updating AUR packages as $REAL_USER (yay)..."
-        if ! sudo -u "$REAL_USER" -- yay -Sua --noconfirm; then
-            echo "⚠ AUR update had errors (non-fatal)"
-        fi
-    else
-        echo "⚠ Skipping AUR update (no non-root user for yay)"
-    fi
+echo "→ Installing detected GPU drivers..."
+if ! bash "$UP_ROOT/configs/scripts/gpu-drivers.sh" --install; then
+    echo "⚠ GPU driver install reported errors — review output above"
+    PACMAN_FAILED=1
 fi
 
 # --- Config refresh for stock files (diff-aware) ---
@@ -430,5 +434,8 @@ else
     echo "✅ Update complete!"
 fi
 echo "Config backups under: $BACKUP_ROOT"
-echo "Restart i3 (Super+Ctrl+R) or reboot to apply all changes."
 echo "To refresh one file: up-refresh-config i3/config"
+
+# shellcheck source=../configs/scripts/update-finish.sh
+source "$UP_ROOT/configs/scripts/update-finish.sh"
+update_finish
