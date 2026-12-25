@@ -1,0 +1,20 @@
+#!/bin/bash
+# Create a Timeshift rsync snapshot of the ext4 root. Used before up-update.
+set -euo pipefail
+
+if [ -z "${UP_ROOT:-}" ]; then
+    UP_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
+# shellcheck source=../configs/scripts/desktop-extras.sh
+source "$UP_ROOT/configs/scripts/desktop-extras.sh"
+
+if ! command -v timeshift >/dev/null 2>&1; then
+    echo "Timeshift is not installed, so a snapshot cannot be created." >&2
+    exit 1
+fi
+
+setup_timeshift_config
+
+comment="${UP_SNAPSHOT_COMMENT:-before up-update}"
+echo "→ Creating Timeshift snapshot: $comment"
+timeshift --create --comments "$comment" --tags D --scripted

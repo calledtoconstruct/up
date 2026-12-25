@@ -1,0 +1,39 @@
+#!/bin/bash
+# Watch the X clipboard and record each new clip.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+helper="${UP_CLIPBOARD:-}"
+if [ -z "$helper" ]; then
+    if [ -x "$here/up-clipboard" ]; then
+        helper="$here/up-clipboard"
+    elif [ -x /usr/local/bin/up-clipboard ]; then
+        helper=/usr/local/bin/up-clipboard
+    else
+        helper="$UP_ROOT/bin/up-clipboard"
+    fi
+fi
+
+record_once() {
+    "$helper" record || true
+}
+
+record_once
+
+if [ "${UP_CLIPBOARD_ONCE:-}" = 1 ]; then
+    if command -v clipnotify >/dev/null 2>&1; then
+        clipnotify || true
+    fi
+    record_once
+    exit 0
+fi
+
+if ! command -v clipnotify >/dev/null 2>&1; then
+    echo "clipnotify is not installed" >&2
+    exit 1
+fi
+
+while clipnotify; do
+    record_once
+done

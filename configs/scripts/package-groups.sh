@@ -55,6 +55,12 @@ SYSTEM_PACKAGES="
     power-profiles-daemon \
     python \
     ffmpeg \
+    gst-libav gst-plugin-pipewire gst-plugin-va \
+    gst-plugins-bad gst-plugins-base gst-plugins-good gst-plugins-ugly \
+    cups cups-pdf cups-pk-helper avahi nss-mdns system-config-printer \
+    sane sane-airscan ipp-usb simple-scan \
+    timeshift fprintd \
+    redshift clipnotify \
     ufw \
     gpick \
     qalculate-gtk

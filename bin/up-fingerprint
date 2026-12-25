@@ -1,0 +1,34 @@
+#!/bin/bash
+# Enroll a fingerprint when a reader is present. Password login stays available.
+set -euo pipefail
+
+if ! command -v fprintd-list >/dev/null 2>&1 || ! command -v fprintd-enroll >/dev/null 2>&1; then
+    echo "No fingerprint reader is available. Password login still works."
+    exit 0
+fi
+
+user="${SUDO_USER:-${USER:-}}"
+if [ -z "$user" ] || [ "$user" = root ]; then
+    user=$(id -un)
+fi
+
+list_out=""
+if ! list_out=$(fprintd-list "$user" 2>&1); then
+    if printf '%s\n' "$list_out" | grep -qi 'no devices'; then
+        echo "No fingerprint reader is available. Password login still works."
+        exit 0
+    fi
+fi
+
+if printf '%s\n' "$list_out" | grep -qi 'no devices'; then
+    echo "No fingerprint reader is available. Password login still works."
+    exit 0
+fi
+
+if ! printf '%s\n' "$list_out" | grep -q 'Device at'; then
+    echo "No fingerprint reader is available. Password login still works."
+    exit 0
+fi
+
+echo "Scan your finger when asked. Password login still works if this fails."
+fprintd-enroll "$user"

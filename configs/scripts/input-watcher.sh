@@ -681,17 +681,8 @@ collect_all_inputs() {
         write_answer "ssh_setup" "no"
     fi
 
-    # NVIDIA check
-    echo ""
-    if lspci | grep -E "VGA|3D" | grep -i nvidia > /dev/null; then
-        echo -e "${YELLOW}NVIDIA GPU detected.${NC}"
-        echo -e "${YELLOW}Install proprietary NVIDIA drivers? (yes/no):${NC}"
-        echo -n "> "
-        read -r nvidia_choice
-        write_answer "nvidia_drivers" "$nvidia_choice"
-    else
-        write_answer "nvidia_drivers" "no"
-    fi
+    # GPU drivers are detected and installed later. No prompt.
+    write_answer "nvidia_drivers" "auto"
 
     # Signal that input collection is complete
     echo "complete" > "$STATE_DIR/input_complete.txt"

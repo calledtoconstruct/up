@@ -53,6 +53,10 @@ exec --no-startup-id /usr/local/bin/up-desk seat
 # Start notification daemon (dunst)
 exec --no-startup-id dunst
 
+# Restore night light and keep clipboard history
+exec --no-startup-id /usr/local/bin/up-night-light --restore
+exec --no-startup-id /usr/local/bin/up-clipboard-watch
+
 # Show first-boot notification (if first boot)
 exec --no-startup-id /usr/local/share/up/configs/scripts/first-boot-notification.sh
 

@@ -275,11 +275,14 @@ Pipeline (Omarchy-inspired, X11-adapted):
 
 1. Confirm + pre-update config backup under `/var/lib/up/backups/`
 2. `git fetch` then `reset --hard` to upstream and `git clean -fd` on `/usr/local/share/up` (vendor tree — local edits are discarded, never stash-popped)
-3. Migrations with skip-and-continue option
-4. `pacman -Syu` (failures reported, not swallowed)
-5. Optional AUR update if yay present
-6. Diff-aware config refresh + regenerate i3 keybindings
-7. Re-apply current theme
+3. Timeshift snapshot (install Timeshift first if it is missing; abort if the snapshot fails)
+4. Signed up-pkgs repository
+5. `pacman -Syu` (failures reported, not swallowed)
+6. Migrations with skip-and-continue option
+7. Install any missing default packages, including `UP_PACKAGES` from up-pkgs
+8. Diff-aware config refresh + regenerate i3 keybindings
+9. Re-apply current theme
+10. If the bar is stale or a reboot is needed, offer a menu with the recommended restart chosen; otherwise say that no restart is needed
 
 Single-file helper: `up-refresh-config <relative-path>`.
 
