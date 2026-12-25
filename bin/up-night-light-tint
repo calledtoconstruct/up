@@ -1,21 +1,49 @@
 #!/usr/bin/env python3
-# Warm overlay for displays that ignore RandR gamma, such as virtio.
-# Maps only while a compositor is running, so an ARGB window cannot blank X.
+# Warm multiply for displays that ignore RandR gamma, such as virtio.
+# One window per monitor: a single span across virtio heads misses a screen.
+# Maps only while a compositor is running, so an overlay cannot blank X.
+import ctypes
+import ctypes.util
 import os
 import signal
 import sys
 import time
 
 PID_NAME = "up-night-light-tint.pid"
+LOCK_NAME = "up-night-light-tint.lock"
+# 3500K-ish channel multipliers. Red stays, blue drops, black stays black.
+MUL = (1.0, 0.74, 0.42)
+REFRESH_MS = 500
+TINT_CLASS = "Up-night-light-tint"
 
 
 def runtime_dir():
-    path = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-    return path
+    return os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 
 
 def pid_path():
     return os.path.join(runtime_dir(), PID_NAME)
+
+
+def lock_path():
+    return os.path.join(runtime_dir(), LOCK_NAME)
+
+
+def acquire_lock():
+    import fcntl
+
+    fd = os.open(lock_path(), os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def release_lock(fd):
+    import fcntl
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
 
 
 def read_pid():
@@ -36,26 +64,110 @@ def pid_alive(pid):
     return True
 
 
-def stop_tint():
-    pid = read_pid()
-    if pid_alive(pid):
+def drop_owned_pid(pid):
+    if pid > 0 and read_pid() == pid:
         try:
-            os.kill(pid, signal.SIGTERM)
+            os.unlink(pid_path())
         except OSError:
             pass
-        for _ in range(20):
-            if not pid_alive(pid):
-                break
-            time.sleep(0.05)
+
+
+def wait_for_pid(pid, timeout=2.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if read_pid() == pid and pid_alive(pid):
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def layout_changed(old, new):
+    return tuple(tuple(item) for item in old) != tuple(tuple(item) for item in new)
+
+
+def stop_tint():
+    fd = acquire_lock()
+    try:
+        pid = read_pid()
         if pid_alive(pid):
             try:
-                os.kill(pid, signal.SIGKILL)
+                os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
-    try:
-        os.unlink(pid_path())
-    except OSError:
-        pass
+            for _ in range(20):
+                if not pid_alive(pid):
+                    break
+                time.sleep(0.05)
+            if pid_alive(pid):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                for _ in range(20):
+                    if not pid_alive(pid):
+                        break
+                    time.sleep(0.05)
+        drop_owned_pid(pid)
+    finally:
+        release_lock(fd)
+
+
+def tint_surface(surface):
+    import cairo
+
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(*MUL)
+    cr.set_operator(cairo.OPERATOR_MULTIPLY)
+    cr.paint()
+    surface.flush()
+
+
+def pixel_at(surface, x, y):
+    import cairo
+
+    surface.flush()
+    data = surface.get_data()
+    stride = surface.get_stride()
+    i = y * stride + x * 4
+    # cairo RGB24 is native-endian 0xXXRRGGBB; little-endian bytes are B, G, R, X.
+    if sys.byteorder == "little":
+        return data[i + 2], data[i + 1], data[i]
+    return data[i + 1], data[i + 2], data[i + 3]
+
+
+def self_test():
+    import cairo
+
+    width, height = 8, 2
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+    cr = cairo.Context(surface)
+    # Left and right halves share the same source pixels.
+    samples = (
+        (0, 0, (0, 0, 0)),
+        (1, 0, (13, 20, 36)),
+        (2, 0, (255, 255, 255)),
+        (4, 0, (0, 0, 0)),
+        (5, 0, (13, 20, 36)),
+        (6, 0, (255, 255, 255)),
+        (0, 1, (179, 169, 167)),
+        (4, 1, (179, 169, 167)),
+    )
+    for x, y, (r, g, b) in samples:
+        cr.set_source_rgb(r / 255.0, g / 255.0, b / 255.0)
+        cr.rectangle(x, y, 1, 1)
+        cr.fill()
+    tint_surface(surface)
+    black = pixel_at(surface, 0, 0)
+    bar = pixel_at(surface, 1, 0)
+    white = pixel_at(surface, 2, 0)
+    left = pixel_at(surface, 0, 1)
+    right = pixel_at(surface, 4, 1)
+    print("black", *black)
+    print("bar", *bar)
+    print("white", *white)
+    print("left", *left)
+    print("right", *right)
+    return 0
 
 
 def composited():
@@ -79,17 +191,259 @@ def wait_for_compositor():
     return False
 
 
-def daemonize():
-    if os.fork() > 0:
-        os._exit(0)
-    os.setsid()
-    if os.fork() > 0:
-        os._exit(0)
-    os.chdir("/")
-    sys.stdin.close()
-    devnull = os.open(os.devnull, os.O_RDWR)
-    os.dup2(devnull, 1)
-    os.dup2(devnull, 2)
+class XWindowAttributes(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("width", ctypes.c_int), ("height", ctypes.c_int),
+        ("border_width", ctypes.c_int), ("depth", ctypes.c_int),
+        ("visual", ctypes.c_void_p), ("root", ctypes.c_ulong),
+        ("class_", ctypes.c_int), ("bit_gravity", ctypes.c_int),
+        ("win_gravity", ctypes.c_int), ("backing_store", ctypes.c_int),
+        ("backing_planes", ctypes.c_ulong), ("backing_pixel", ctypes.c_ulong),
+        ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong),
+        ("map_installed", ctypes.c_int), ("map_state", ctypes.c_int),
+        ("all_event_masks", ctypes.c_long), ("your_event_mask", ctypes.c_long),
+        ("do_not_propagate_mask", ctypes.c_long),
+        ("override_redirect", ctypes.c_int), ("screen", ctypes.c_void_p),
+    ]
+
+
+class XImage(ctypes.Structure):
+    _fields_ = [
+        ("width", ctypes.c_int),
+        ("height", ctypes.c_int),
+        ("xoffset", ctypes.c_int),
+        ("format", ctypes.c_int),
+        ("data", ctypes.c_void_p),
+        ("byte_order", ctypes.c_int),
+        ("bitmap_unit", ctypes.c_int),
+        ("bitmap_bit_order", ctypes.c_int),
+        ("bitmap_pad", ctypes.c_int),
+        ("depth", ctypes.c_int),
+        ("bytes_per_line", ctypes.c_int),
+        ("bits_per_pixel", ctypes.c_int),
+        ("red_mask", ctypes.c_ulong),
+        ("green_mask", ctypes.c_ulong),
+        ("blue_mask", ctypes.c_ulong),
+    ]
+
+
+class XClassHint(ctypes.Structure):
+    _fields_ = [("res_name", ctypes.c_void_p), ("res_class", ctypes.c_void_p)]
+
+
+class DesktopCapture:
+    """Read the wallpaper and mapped windows without the night-light overlay."""
+
+    def __init__(self):
+        x11_name = ctypes.util.find_library("X11")
+        xcomp_name = ctypes.util.find_library("Xcomposite")
+        if not x11_name or not xcomp_name:
+            raise RuntimeError("X11 capture libraries are missing")
+        self.x11 = ctypes.cdll.LoadLibrary(x11_name)
+        self.xcomp = ctypes.cdll.LoadLibrary(xcomp_name)
+        self._bind()
+        self.dpy = self.x11.XOpenDisplay(None)
+        if not self.dpy:
+            raise RuntimeError("cannot open X display")
+        self.root = self.x11.XDefaultRootWindow(self.dpy)
+        self.all_planes = ctypes.c_ulong(-1).value
+
+    def _bind(self):
+        x11 = self.x11
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        x11.XInternAtom.restype = ctypes.c_ulong
+        x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        x11.XGetWindowProperty.restype = ctypes.c_int
+        x11.XGetWindowProperty.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
+            ctypes.c_long, ctypes.c_long, ctypes.c_int, ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte)),
+        ]
+        x11.XFree.argtypes = [ctypes.c_void_p]
+        x11.XQueryTree.restype = ctypes.c_int
+        x11.XQueryTree.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)), ctypes.POINTER(ctypes.c_uint),
+        ]
+        x11.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+        x11.XGetImage.restype = ctypes.c_void_p
+        x11.XGetImage.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+            ctypes.c_uint, ctypes.c_uint, ctypes.c_ulong, ctypes.c_int,
+        ]
+        x11.XDestroyImage.argtypes = [ctypes.c_void_p]
+        x11.XDestroyImage.restype = ctypes.c_int
+        x11.XFreePixmap.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        x11.XGetGeometry.restype = ctypes.c_int
+        x11.XGetGeometry.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+            ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+        ]
+        x11.XGetClassHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+        x11.XGetClassHint.restype = ctypes.c_int
+        x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        self.xcomp.XCompositeNameWindowPixmap.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        self.xcomp.XCompositeNameWindowPixmap.restype = ctypes.c_ulong
+
+    def children(self, win):
+        root_ret = ctypes.c_ulong()
+        parent_ret = ctypes.c_ulong()
+        kids = ctypes.POINTER(ctypes.c_ulong)()
+        n = ctypes.c_uint()
+        if not self.x11.XQueryTree(
+            self.dpy, win, ctypes.byref(root_ret), ctypes.byref(parent_ret),
+            ctypes.byref(kids), ctypes.byref(n),
+        ):
+            return []
+        out = [int(kids[i]) for i in range(n.value)]
+        if kids:
+            self.x11.XFree(kids)
+        return out
+
+    def attrs(self, win):
+        attrs = XWindowAttributes()
+        if not self.x11.XGetWindowAttributes(self.dpy, win, ctypes.byref(attrs)):
+            return None
+        return attrs
+
+    def class_name(self, win):
+        hint = XClassHint()
+        if not self.x11.XGetClassHint(self.dpy, win, ctypes.byref(hint)):
+            return ""
+        name = ""
+        if hint.res_class:
+            name = ctypes.cast(hint.res_class, ctypes.c_char_p).value.decode("utf-8", "replace")
+            self.x11.XFree(hint.res_class)
+        if hint.res_name:
+            self.x11.XFree(hint.res_name)
+        return name
+
+    def wallpaper_id(self):
+        atom = self.x11.XInternAtom(self.dpy, b"_XROOTPMAP_ID", 0)
+        actual_type = ctypes.c_ulong()
+        actual_format = ctypes.c_int()
+        nitems = ctypes.c_ulong()
+        bytes_after = ctypes.c_ulong()
+        data = ctypes.POINTER(ctypes.c_ubyte)()
+        status = self.x11.XGetWindowProperty(
+            self.dpy, self.root, atom, 0, 1, 0, 0,
+            ctypes.byref(actual_type), ctypes.byref(actual_format),
+            ctypes.byref(nitems), ctypes.byref(bytes_after), ctypes.byref(data),
+        )
+        if status != 0 or not data or nitems.value < 1 or actual_format.value != 32:
+            return 0
+        val = int(ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[0])
+        self.x11.XFree(data)
+        return val
+
+    def geometry(self, drawable):
+        root_ret = ctypes.c_ulong()
+        x = ctypes.c_int()
+        y = ctypes.c_int()
+        w = ctypes.c_uint()
+        h = ctypes.c_uint()
+        bw = ctypes.c_uint()
+        depth = ctypes.c_uint()
+        ok = self.x11.XGetGeometry(
+            self.dpy, drawable, ctypes.byref(root_ret), ctypes.byref(x), ctypes.byref(y),
+            ctypes.byref(w), ctypes.byref(h), ctypes.byref(bw), ctypes.byref(depth),
+        )
+        if not ok:
+            return None
+        return w.value, h.value
+
+    def surface_from_drawable(self, drawable, width, height):
+        import cairo
+
+        img_ptr = self.x11.XGetImage(
+            self.dpy, drawable, 0, 0, width, height, self.all_planes, 2,
+        )
+        if not img_ptr:
+            return None
+        try:
+            img = ctypes.cast(img_ptr, ctypes.POINTER(XImage)).contents
+            if not img.data or img.bits_per_pixel < 24:
+                return None
+            surf = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+            buf = surf.get_data()
+            stride = surf.get_stride()
+            src = (ctypes.c_ubyte * (img.bytes_per_line * height)).from_address(img.data)
+            if stride == img.bytes_per_line and img.bits_per_pixel == 32:
+                buf[:] = bytes(src)
+            else:
+                bpp = img.bits_per_pixel // 8
+                for y in range(height):
+                    for x in range(width):
+                        si = y * img.bytes_per_line + x * bpp
+                        di = y * stride + x * 4
+                        buf[di] = src[si]
+                        buf[di + 1] = src[si + 1]
+                        buf[di + 2] = src[si + 2]
+                        buf[di + 3] = 255
+            surf.mark_dirty()
+            return surf
+        finally:
+            self.x11.XDestroyImage(img_ptr)
+
+    def paint_window(self, cr, win, abs_x, abs_y, skip_ids):
+        attrs = self.attrs(win)
+        if attrs is None:
+            return
+        if attrs.map_state != 2 or attrs.depth < 24 or attrs.width <= 1 or attrs.height <= 1:
+            return
+        if win in skip_ids or self.class_name(win) == TINT_CLASS:
+            return
+        drawable = win
+        pixmap = self.xcomp.XCompositeNameWindowPixmap(self.dpy, win)
+        if pixmap and self.geometry(pixmap) == (attrs.width, attrs.height):
+            drawable = pixmap
+        else:
+            pixmap = 0
+        surf = self.surface_from_drawable(drawable, attrs.width, attrs.height)
+        if pixmap:
+            self.x11.XFreePixmap(self.dpy, pixmap)
+        if surf is not None:
+            cr.set_source_surface(surf, abs_x, abs_y)
+            cr.paint()
+        for kid in self.children(win):
+            kattrs = self.attrs(kid)
+            if kattrs is None:
+                continue
+            self.paint_window(cr, kid, abs_x + kattrs.x, abs_y + kattrs.y, skip_ids)
+
+    def grab(self, skip_ids):
+        import cairo
+
+        wall = self.wallpaper_id()
+        size = self.geometry(wall) if wall else None
+        if not wall or size is None:
+            return None
+        width, height = size
+        wall_surf = self.surface_from_drawable(wall, width, height)
+        if wall_surf is None:
+            return None
+        canvas = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+        cr = cairo.Context(canvas)
+        cr.set_source_surface(wall_surf, 0, 0)
+        cr.paint()
+        self.x11.XSync(self.dpy, 0)
+        for kid in self.children(self.root):
+            attrs = self.attrs(kid)
+            if attrs is None:
+                continue
+            self.paint_window(cr, kid, attrs.x, attrs.y, skip_ids)
+        canvas.flush()
+        return canvas
 
 
 def run_overlay():
@@ -97,14 +451,19 @@ def run_overlay():
 
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
-    from gi.repository import Gdk, Gtk
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import Gdk, GLib, Gtk
     import cairo
 
     windows = []
+    crops = []
+    capture = DesktopCapture()
 
-    def paint(_widget, cr):
-        cr.set_source_rgba(1.0, 0.45, 0.08, 0.28)
-        cr.set_operator(cairo.OPERATOR_SOURCE)
+    def paint(widget, cr):
+        crop = getattr(widget, "_night_crop", None)
+        if crop is None:
+            return False
+        Gdk.cairo_set_source_pixbuf(cr, crop, 0, 0)
         cr.paint()
         return False
 
@@ -117,76 +476,199 @@ def run_overlay():
         win.set_keep_above(True)
         win.set_skip_taskbar_hint(True)
         win.set_skip_pager_hint(True)
-        win.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
-        visual = win.get_screen().get_rgba_visual()
-        if visual is not None:
-            win.set_visual(visual)
-        win.set_default_size(geo.width, geo.height)
-        win.move(geo.x, geo.y)
+        win.set_wmclass("up-night-light-tint", "Up-night-light-tint")
+        win.set_default_size(geo[2], geo[3])
+        win.move(geo[0], geo[1])
         win.connect("draw", paint)
         win.realize()
         gdk_win = win.get_window()
         if gdk_win is not None:
             gdk_win.set_override_redirect(True)
             gdk_win.input_shape_combine_region(cairo.Region(), 0, 0)
-        win.show_all()
+        win._night_crop = None
+        win._night_geo = geo
         windows.append(win)
+
+    def skip_ids():
+        ids = set()
+        for win in windows:
+            gdk_win = win.get_window()
+            if gdk_win is None:
+                continue
+            try:
+                ids.add(int(gdk_win.get_xid()))
+            except Exception:
+                pass
+        return ids
+
+    def grab_desktop():
+        canvas = capture.grab(skip_ids())
+        if canvas is None:
+            return None
+        width, height = canvas.get_width(), canvas.get_height()
+        return Gdk.pixbuf_get_from_surface(canvas, 0, 0, width, height)
+
+    def tint_pixbuf(pixbuf):
+        if pixbuf is None:
+            return None
+        width, height = pixbuf.get_width(), pixbuf.get_height()
+        src = Gdk.cairo_surface_create_from_pixbuf(pixbuf, 0, None)
+        out = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+        cr = cairo.Context(out)
+        cr.set_source_surface(src, 0, 0)
+        cr.paint()
+        tint_surface(out)
+        return Gdk.pixbuf_get_from_surface(out, 0, 0, width, height)
+
+    def apply_frame(pixbuf):
+        if pixbuf is None:
+            return
+        crops.clear()
+        for win in windows:
+            geo = win._night_geo
+            crop = pixbuf.new_subpixbuf(geo[0], geo[1], geo[2], geo[3])
+            crops.append(crop)
+            win._night_crop = crop
+            win.queue_draw()
+            gdk_win = win.get_window()
+            if gdk_win is not None:
+                gdk_win.raise_()
+
+    def show_windows():
+        for win in windows:
+            win.show_all()
+            gdk_win = win.get_window()
+            if gdk_win is not None:
+                gdk_win.raise_()
+                gdk_win.input_shape_combine_region(cairo.Region(), 0, 0)
+
+    busy = {"refresh": False}
+    layout = {"geos": ()}
+
+    def monitor_geos():
+        geos = []
+        current = Gdk.Display.get_default()
+        if current is not None:
+            for index in range(current.get_n_monitors()):
+                monitor = current.get_monitor(index)
+                if monitor is None:
+                    continue
+                geo = monitor.get_geometry()
+                geos.append((geo.x, geo.y, geo.width, geo.height))
+        if not geos:
+            screen = Gdk.Screen.get_default()
+            geos.append((
+                0,
+                0,
+                screen.get_width() if screen is not None else 1280,
+                screen.get_height() if screen is not None else 800,
+            ))
+        return tuple(geos)
+
+    def rebuild_windows(geos):
+        for win in windows:
+            win.destroy()
+        windows.clear()
+        crops.clear()
+        for geo in geos:
+            make_window(geo)
+        layout["geos"] = geos
+
+    def refresh():
+        if busy["refresh"]:
+            return False
+        busy["refresh"] = True
+        try:
+            geos = monitor_geos()
+            if layout_changed(layout["geos"], geos):
+                rebuild_windows(geos)
+                show_windows()
+            apply_frame(tint_pixbuf(grab_desktop()))
+            for win in windows:
+                gdk_win = win.get_window()
+                if gdk_win is not None:
+                    gdk_win.raise_()
+        finally:
+            busy["refresh"] = False
+            GLib.timeout_add(REFRESH_MS, refresh)
+        return False
 
     display = Gdk.Display.get_default()
     if display is None:
         return
-    for index in range(display.get_n_monitors()):
-        monitor = display.get_monitor(index)
-        if monitor is None:
-            continue
-        make_window(monitor.get_geometry())
-    if not windows:
-        screen = Gdk.Screen.get_default()
-        geo = Gdk.Rectangle()
-        geo.x = 0
-        geo.y = 0
-        geo.width = screen.get_width() if screen is not None else 1280
-        geo.height = screen.get_height() if screen is not None else 800
-        make_window(geo)
+    rebuild_windows(monitor_geos())
+    apply_frame(tint_pixbuf(grab_desktop()))
+    show_windows()
+
+    def on_layout_changed(*_args):
+        geos = monitor_geos()
+        if layout_changed(layout["geos"], geos):
+            rebuild_windows(geos)
+            apply_frame(tint_pixbuf(grab_desktop()))
+            show_windows()
+
+    display.connect("monitor-added", on_layout_changed)
+    display.connect("monitor-removed", on_layout_changed)
+    screen = Gdk.Screen.get_default()
+    if screen is not None:
+        screen.connect("monitors-changed", on_layout_changed)
+        screen.connect("size-changed", on_layout_changed)
 
     def quit_loop(*_args):
         Gtk.main_quit()
 
     signal.signal(signal.SIGTERM, quit_loop)
     signal.signal(signal.SIGINT, quit_loop)
+    GLib.timeout_add(REFRESH_MS, refresh)
     Gtk.main()
     for win in windows:
         win.destroy()
 
 
 def start_tint():
-    if pid_alive(read_pid()):
-        return
     if not os.environ.get("DISPLAY"):
         return
-    if not wait_for_compositor():
-        return
-    daemonize()
-    with open(pid_path(), "w", encoding="utf-8") as fh:
-        fh.write(str(os.getpid()))
+    fd = acquire_lock()
     try:
-        run_overlay()
-    finally:
+        if pid_alive(read_pid()):
+            return
+        if not wait_for_compositor():
+            return
+        if pid_alive(read_pid()):
+            return
+        child = os.fork()
+        if child > 0:
+            wait_for_pid(child)
+            return
+        os.close(fd)
+        os.setsid()
+        os.chdir("/")
+        devnull = os.open(os.devnull, os.O_RDWR)
+        os.dup2(devnull, 0)
+        os.dup2(devnull, 1)
+        os.dup2(devnull, 2)
+        with open(pid_path(), "w", encoding="utf-8") as fh:
+            fh.write(str(os.getpid()))
         try:
-            os.unlink(pid_path())
-        except OSError:
-            pass
+            run_overlay()
+        finally:
+            drop_owned_pid(os.getpid())
+        os._exit(0)
+    finally:
+        release_lock(fd)
 
 
 def main():
     arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg == "--self-test":
+        sys.exit(self_test())
     if arg == "--on":
         start_tint()
         return
     if arg == "--off":
         stop_tint()
         return
-    sys.stderr.write("Usage: up-night-light-tint [--on|--off]\n")
+    sys.stderr.write("Usage: up-night-light-tint [--on|--off|--self-test]\n")
     sys.exit(1)
 
 

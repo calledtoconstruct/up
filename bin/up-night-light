@@ -35,12 +35,16 @@ need_redshift() {
 }
 
 # Virtio ignores the RandR gamma ramp, so those displays also get a warm tint.
+# Match a virtio display controller, not every virtio disk or network device.
 virtio_display() {
     local sys="${UP_NIGHT_LIGHT_SYSFS:-/sys}"
-    local vendor
+    local vendor class
     for vendor in "$sys"/bus/pci/devices/*/vendor; do
         [ -f "$vendor" ] || continue
-        if grep -qi '^0x1af4$' "$vendor"; then
+        grep -qi '^0x1af4$' "$vendor" || continue
+        class="${vendor%/vendor}/class"
+        [ -f "$class" ] || continue
+        if grep -qi '^0x03' "$class"; then
             return 0
         fi
     done

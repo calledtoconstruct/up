@@ -147,6 +147,7 @@ chmod +x "$tmp/bin/up-night-light-tint"
 export TINT_LOG="$tmp/tint.log"
 : >"$TINT_LOG"
 printf '0x1af4\n' >"$tmp/sys/bus/pci/devices/0000:00:01.0/vendor"
+printf '0x030000\n' >"$tmp/sys/bus/pci/devices/0000:00:01.0/class"
 : >"$REDSHIFT_LOG"
 UP_NIGHT_LIGHT_SYSFS="$tmp/sys" bash "$helper" --on
 if grep -F -- '--on' "$TINT_LOG" >/dev/null && [ "$(cat "$HOME/.config/up/night-light")" = "on" ]; then
@@ -163,6 +164,7 @@ else
 fi
 : >"$TINT_LOG"
 printf '0x8086\n' >"$tmp/sys/bus/pci/devices/0000:00:01.0/vendor"
+printf '0x030000\n' >"$tmp/sys/bus/pci/devices/0000:00:01.0/class"
 UP_NIGHT_LIGHT_SYSFS="$tmp/sys" bash "$helper" --on
 if [ ! -s "$TINT_LOG" ]; then
 	ok "night light on a gamma display does not start the virtio tint"
@@ -171,11 +173,70 @@ else
 fi
 bash "$helper" --off >/dev/null
 
+# A passed-through GPU guest still has virtio disk and network devices.
+# Those are vendor 0x1af4, but they are not the display.
+: >"$TINT_LOG"
+mkdir -p "$tmp/sys/bus/pci/devices/0000:00:01.0" "$tmp/sys/bus/pci/devices/0000:01:00.0"
+printf '0x10de\n' >"$tmp/sys/bus/pci/devices/0000:00:01.0/vendor"
+printf '0x030000\n' >"$tmp/sys/bus/pci/devices/0000:00:01.0/class"
+printf '0x1af4\n' >"$tmp/sys/bus/pci/devices/0000:01:00.0/vendor"
+printf '0x020000\n' >"$tmp/sys/bus/pci/devices/0000:01:00.0/class"
+UP_NIGHT_LIGHT_SYSFS="$tmp/sys" bash "$helper" --on
+if [ ! -s "$TINT_LOG" ]; then
+	ok "a virtio network device does not start the display tint"
+else
+	bad "a virtio network device started the tint: $(tr '\n' ' ' <"$TINT_LOG")"
+fi
+bash "$helper" --off >/dev/null
+
 tint="$ROOT/bin/up-night-light-tint"
 if [ -x "$tint" ]; then
 	ok "up-night-light-tint is executable"
 else
 	bad "up-night-light-tint is missing"
+fi
+
+# A night light multiplies the desktop: black stays black, white loses blue,
+# and the same source pixel gets the same result on every part of the screen.
+# The old wash lifted black 13,20,36 to about 63,39,31.
+self=$("$tint" --self-test 2>/dev/null || true)
+black=$(printf '%s\n' "$self" | awk '/^black / {print $2, $3, $4}')
+white=$(printf '%s\n' "$self" | awk '/^white / {print $2, $3, $4}')
+left=$(printf '%s\n' "$self" | awk '/^left / {print $2, $3, $4}')
+right=$(printf '%s\n' "$self" | awk '/^right / {print $2, $3, $4}')
+if [ "$black" = "0 0 0" ]; then
+	ok "night light multiply leaves black black"
+else
+	bad "night light multiply lifted black: ${black:-missing}"
+fi
+white_r=$(printf '%s\n' "$white" | awk '{print $1}')
+white_g=$(printf '%s\n' "$white" | awk '{print $2}')
+white_b=$(printf '%s\n' "$white" | awk '{print $3}')
+if [ -n "$white_r" ] && [ "$white_r" -ge 240 ] && [ "$white_b" -lt 140 ] && [ "$white_b" -lt "$white_g" ]; then
+	ok "night light multiply warms white by cutting blue"
+else
+	bad "night light multiply did not warm white: ${white:-missing}"
+fi
+if [ -n "$left" ] && [ "$left" = "$right" ]; then
+	ok "night light multiply is even across the screen"
+else
+	bad "night light multiply differed across the screen: left=${left:-missing} right=${right:-missing}"
+fi
+bar=$(printf '%s\n' "$self" | awk '/^bar / {print $2, $3, $4}')
+bar_r=$(printf '%s\n' "$bar" | awk '{print $1}')
+if [ -n "$bar_r" ] && [ "$bar_r" -le 20 ]; then
+	ok "night light multiply keeps a dark bar dark"
+else
+	bad "night light multiply lifted the dark bar: ${bar:-missing}"
+fi
+
+# Hiding the overlay to recapture leaves the screen cool, and a grab that
+# still contains the overlay multiplies the tint again. Refresh from the
+# wallpaper pixmap and the windows under the overlay, and keep it mapped.
+if grep -F '_XROOTPMAP_ID' "$tint" >/dev/null && ! grep -F 'win.hide()' "$tint" >/dev/null; then
+	ok "night light refresh keeps the overlay mapped"
+else
+	bad "night light refresh still hides the overlay"
 fi
 
 # blur method none plus a rule that turns blur back on crashes picom.
@@ -197,6 +258,159 @@ if grep -F 'desk_file("night-light")' "$stamp" >/dev/null; then
 	ok "a night light change refreshes the screens snapshot"
 else
 	bad "the screens snapshot ignores the night light file"
+fi
+
+# Tint start and stop have to own the pid file. A later off must still
+# find the overlay after a quick off and on, and two starts must not stack.
+export XDG_RUNTIME_DIR="$tmp/run"
+mkdir -p "$XDG_RUNTIME_DIR" "$tmp/live"
+export TINT_LIVE="$tmp/live"
+export DISPLAY="${DISPLAY:-:0}"
+
+run_tint() {
+	python3 - "$tint" "$@" <<'PY'
+import importlib.machinery
+import os
+import signal
+import sys
+import time
+
+path = sys.argv[1]
+arg = sys.argv[2]
+loader = importlib.machinery.SourceFileLoader("up_night_light_tint", path)
+mod = loader.load_module()
+mod.wait_for_compositor = lambda: True
+
+def hold_overlay():
+    live = os.environ["TINT_LIVE"]
+    marker = os.path.join(live, str(os.getpid()))
+    with open(marker, "w", encoding="utf-8") as fh:
+        fh.write("1")
+
+    def stop(*_args):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        while True:
+            time.sleep(0.05)
+    finally:
+        try:
+            os.unlink(marker)
+        except OSError:
+            pass
+
+mod.run_overlay = hold_overlay
+sys.argv = [path, arg]
+mod.main()
+PY
+}
+
+live_count() {
+	local n=0 marker pid
+	for marker in "$TINT_LIVE"/*; do
+		[ -e "$marker" ] || continue
+		pid=$(basename "$marker")
+		if kill -0 "$pid" 2>/dev/null; then
+			n=$((n + 1))
+		else
+			rm -f "$marker"
+		fi
+	done
+	printf '%s\n' "$n"
+}
+
+wait_live() {
+	local want="$1"
+	local i
+	for i in $(seq 1 40); do
+		if [ "$(live_count)" -eq "$want" ]; then
+			return 0
+		fi
+		sleep 0.05
+	done
+	return 1
+}
+
+stop_live() {
+	run_tint --off >/dev/null 2>&1 || true
+	local marker pid
+	for marker in "$TINT_LIVE"/*; do
+		[ -e "$marker" ] || continue
+		pid=$(basename "$marker")
+		kill "$pid" 2>/dev/null || true
+	done
+	wait_live 0 || true
+	rm -f "$XDG_RUNTIME_DIR/up-night-light-tint.pid"
+}
+
+stop_live
+run_tint --on
+if [ -f "$XDG_RUNTIME_DIR/up-night-light-tint.pid" ] && wait_live 1; then
+	ok "turning the tint on records the overlay before returning"
+else
+	bad "tint on returned before the overlay pid was recorded"
+fi
+
+run_tint --off
+if wait_live 0; then
+	ok "turning the tint off stops the overlay"
+else
+	bad "tint off left $(live_count) overlay processes"
+fi
+
+run_tint --on
+wait_live 1 || true
+run_tint --off
+run_tint --on
+wait_live 1 || true
+sleep 0.3
+run_tint --off
+if wait_live 0; then
+	ok "a quick off and on still lets a later off stop the overlay"
+else
+	bad "a quick off and on left the overlay running"
+fi
+
+stop_live
+run_tint --on &
+run_tint --on &
+wait
+sleep 0.3
+if [ "$(live_count)" -eq 1 ]; then
+	ok "overlapping tint starts leave one overlay"
+else
+	bad "overlapping tint starts left $(live_count) overlays"
+fi
+stop_live
+
+# A later resolution or monitor change has to move the overlay with the screen.
+layout=$(python3 - "$tint" <<'PY'
+import importlib.machinery
+import sys
+
+path = sys.argv[1]
+loader = importlib.machinery.SourceFileLoader("up_night_light_tint", path)
+mod = loader.load_module()
+old = ((0, 0, 1280, 800), (1280, 0, 1280, 800), (2560, 0, 1280, 800))
+resized = ((0, 0, 1920, 1080), (1920, 0, 1280, 800), (3200, 0, 1280, 800))
+added = old + ((3840, 0, 1280, 800),)
+if not hasattr(mod, "layout_changed"):
+    print("missing")
+elif mod.layout_changed(old, old):
+    print("same-changed")
+elif not mod.layout_changed(old, resized):
+    print("resize-missed")
+elif not mod.layout_changed(old, added):
+    print("monitor-missed")
+else:
+    print("ok")
+PY
+)
+if [ "$layout" = "ok" ]; then
+	ok "the tint layout follows a resize or a new monitor"
+else
+	bad "the tint layout ignores display changes: $layout"
 fi
 
 if [ "$fail" -ne 0 ]; then
