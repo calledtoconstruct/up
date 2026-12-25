@@ -248,6 +248,79 @@ else
 	bad "night light lost unfocused transparency: focused=${focused:-missing} unfocused=${unfocused:-missing}"
 fi
 
+# Picom keeps fullscreen windows, menus, and a disabled dim solid. The
+# snapshot has to follow those same rules, fade a composed window once,
+# and not treat a single matching center pixel as a covered child.
+effects=$(python3 - "$tint" <<'PY'
+import importlib.machinery
+import sys
+
+path = sys.argv[1]
+loader = importlib.machinery.SourceFileLoader("up_night_light_tint", path)
+mod = loader.load_module()
+need = ("window_effects", "read_inactive_dim", "coverage_matches", "child_effects")
+missing = [name for name in need if not hasattr(mod, name)]
+if missing:
+    print("missing", ",".join(missing))
+    raise SystemExit(0)
+full = mod.window_effects(False, fullscreen=True)
+menu = mod.window_effects(False, menu=True)
+dim_off = mod.window_effects(False, dim=0.0)
+dim_on = mod.window_effects(False, dim=0.15)
+child = mod.child_effects(True, False)
+center_only = mod.coverage_matches([(10, 10, 10, 10, 10, 10), (10, 10, 10, 40, 40, 40)])
+all_match = mod.coverage_matches([(10, 10, 10, 11, 10, 10), (20, 20, 20, 20, 21, 20)])
+print("full", *full)
+print("menu", *menu)
+print("dim_off", *dim_off)
+print("dim_on", *dim_on)
+print("child", *child)
+print("center_only", int(bool(center_only)))
+print("all_match", int(bool(all_match)))
+print("rules_off", mod.read_inactive_dim("    dim = 0.0;  # up-inactive-dim\n"))
+print("rules_on", mod.read_inactive_dim("    dim = 0.15;  # up-inactive-dim\n"))
+PY
+)
+full=$(printf '%s\n' "$effects" | awk '/^full / {print $2, $3}')
+menu=$(printf '%s\n' "$effects" | awk '/^menu / {print $2, $3}')
+dim_off=$(printf '%s\n' "$effects" | awk '/^dim_off / {print $2, $3}')
+dim_on=$(printf '%s\n' "$effects" | awk '/^dim_on / {print $2, $3}')
+child=$(printf '%s\n' "$effects" | awk '/^child / {print $2, $3}')
+center_only=$(printf '%s\n' "$effects" | awk '/^center_only / {print $2}')
+all_match=$(printf '%s\n' "$effects" | awk '/^all_match / {print $2}')
+rules_off=$(printf '%s\n' "$effects" | awk '/^rules_off / {print $2}')
+rules_on=$(printf '%s\n' "$effects" | awk '/^rules_on / {print $2}')
+if [ "$full" = "1.0 0.0" ]; then
+	ok "night light keeps an unfocused fullscreen window solid"
+else
+	bad "night light faded an unfocused fullscreen window: ${full:-missing}"
+fi
+if [ "$menu" = "1.0 0.0" ]; then
+	ok "night light keeps an unfocused menu solid"
+else
+	bad "night light faded an unfocused menu: ${menu:-missing}"
+fi
+if [ "$dim_off" = "0.85 0.0" ] && [ "$rules_off" = "0.0" ]; then
+	ok "night light leaves unfocused windows undimmed when picom dim is off"
+else
+	bad "night light still dims windows after picom dim is off: effects=${dim_off:-missing} rules=${rules_off:-missing}"
+fi
+if [ "$dim_on" = "0.85 0.15" ] && [ "$rules_on" = "0.15" ]; then
+	ok "night light dims unfocused windows when picom dim is on"
+else
+	bad "night light lost the picom unfocused dim: effects=${dim_on:-missing} rules=${rules_on:-missing}"
+fi
+if [ "$child" = "1.0 0.0" ]; then
+	ok "night light fades a composed child window only once"
+else
+	bad "night light faded a child window twice: ${child:-missing}"
+fi
+if [ "$center_only" = "0" ] && [ "$all_match" = "1" ]; then
+	ok "night light skips a child only when the parent image contains it"
+else
+	bad "night light hid a child from a center-pixel match: center=${center_only:-missing} all=${all_match:-missing}"
+fi
+
 # A failed first grab must not map empty overlay windows.
 ready=$(python3 - "$tint" <<'PY'
 import importlib.machinery

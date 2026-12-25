@@ -102,10 +102,56 @@ def next_refresh_delay_ms():
     return REFRESH_MS
 
 
-def window_effects(focused, solid=False, fullscreen=False):
-    if focused or solid or fullscreen:
+def window_effects(focused, solid=False, fullscreen=False, menu=False, dim=None):
+    if dim is None:
+        dim = UNFOCUSED_DIM
+    if focused or solid or fullscreen or menu:
         return 1.0, 0.0
-    return UNFOCUSED_OPACITY, UNFOCUSED_DIM
+    return UNFOCUSED_OPACITY, dim
+
+
+def child_effects(parent_applied, focused, solid=False, fullscreen=False, menu=False, dim=None):
+    if parent_applied:
+        return 1.0, 0.0
+    return window_effects(focused, solid=solid, fullscreen=fullscreen, menu=menu, dim=dim)
+
+
+def read_inactive_dim(text=None):
+    if text is None:
+        path = os.path.join(
+            os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"),
+            "picom",
+            "rules.conf",
+        )
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError:
+            return UNFOCUSED_DIM
+    for line in text.splitlines():
+        if "up-inactive-dim" not in line:
+            continue
+        parts = line.replace(";", " ").split()
+        for index, part in enumerate(parts):
+            if part == "=" and index > 0 and parts[index - 1] == "dim" and index + 1 < len(parts):
+                try:
+                    return float(parts[index + 1])
+                except ValueError:
+                    return UNFOCUSED_DIM
+    return UNFOCUSED_DIM
+
+
+def coverage_matches(pairs, tolerance=2):
+    if not pairs:
+        return False
+    for parent_r, parent_g, parent_b, child_r, child_g, child_b in pairs:
+        if (
+            abs(parent_r - child_r) > tolerance
+            or abs(parent_g - child_g) > tolerance
+            or abs(parent_b - child_b) > tolerance
+        ):
+            return False
+    return True
 
 
 def blend_over(dst, src):
@@ -394,7 +440,7 @@ class DesktopCapture:
             self.x11.XFree(kids)
         return int(parent_ret.value)
 
-    def prop_window(self, atom_name):
+    def prop_atoms(self, win, atom_name, limit=32):
         atom = self.x11.XInternAtom(self.dpy, atom_name, 0)
         actual_type = ctypes.c_ulong()
         actual_format = ctypes.c_int()
@@ -402,15 +448,47 @@ class DesktopCapture:
         bytes_after = ctypes.c_ulong()
         data = ctypes.POINTER(ctypes.c_ubyte)()
         status = self.x11.XGetWindowProperty(
-            self.dpy, self.root, atom, 0, 1, 0, 0,
+            self.dpy, win, atom, 0, limit, 0, 0,
             ctypes.byref(actual_type), ctypes.byref(actual_format),
             ctypes.byref(nitems), ctypes.byref(bytes_after), ctypes.byref(data),
         )
         if status != 0 or not data or nitems.value < 1 or actual_format.value != 32:
-            return 0
-        val = int(ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[0])
+            return []
+        vals = [
+            int(ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[i])
+            for i in range(nitems.value)
+        ]
         self.x11.XFree(data)
-        return val
+        return vals
+
+    def prop_window(self, atom_name):
+        vals = self.prop_atoms(self.root, atom_name, 1)
+        return vals[0] if vals else 0
+
+    def atom(self, name):
+        return self.x11.XInternAtom(self.dpy, name, 0)
+
+    def is_fullscreen(self, win):
+        full = self.atom(b"_NET_WM_STATE_FULLSCREEN")
+        for item in (win, self.toplevel(win)):
+            if full in self.prop_atoms(item, b"_NET_WM_STATE"):
+                return True
+        for kid in self.children(win):
+            if full in self.prop_atoms(kid, b"_NET_WM_STATE"):
+                return True
+        return False
+
+    def is_menu(self, win):
+        menu_types = {
+            self.atom(b"_NET_WM_WINDOW_TYPE_MENU"),
+            self.atom(b"_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"),
+            self.atom(b"_NET_WM_WINDOW_TYPE_POPUP_MENU"),
+            self.atom(b"_NET_WM_WINDOW_TYPE_UTILITY"),
+        }
+        for item in (win, self.toplevel(win)):
+            if menu_types.intersection(self.prop_atoms(item, b"_NET_WM_WINDOW_TYPE")):
+                return True
+        return False
 
     def toplevel(self, win):
         cur = win
@@ -533,21 +611,30 @@ class DesktopCapture:
             self.x11.XFreePixmap(self.dpy, pixmap)
         if child is None:
             return False
-        px = min(kattrs.width - 1, max(0, kattrs.width // 2))
-        py = min(kattrs.height - 1, max(0, kattrs.height // 2))
         parent_surf.flush()
         child.flush()
         parent = parent_surf.get_data()
         child_data = child.get_data()
-        pi = (kattrs.y + py) * parent_surf.get_stride() + (kattrs.x + px) * 4
-        ci = py * child.get_stride() + px * 4
-        if pi < 0 or pi + 3 >= len(parent) or ci + 3 >= len(child_data):
-            return False
-        return (
-            abs(parent[pi] - child_data[ci]) <= 2
-            and abs(parent[pi + 1] - child_data[ci + 1]) <= 2
-            and abs(parent[pi + 2] - child_data[ci + 2]) <= 2
+        samples = []
+        points = (
+            (kattrs.width // 2, kattrs.height // 2),
+            (max(0, kattrs.width // 4), max(0, kattrs.height // 4)),
+            (max(0, (3 * kattrs.width) // 4), max(0, kattrs.height // 4)),
+            (max(0, kattrs.width // 4), max(0, (3 * kattrs.height) // 4)),
+            (max(0, (3 * kattrs.width) // 4), max(0, (3 * kattrs.height) // 4)),
         )
+        for px, py in points:
+            px = min(kattrs.width - 1, px)
+            py = min(kattrs.height - 1, py)
+            pi = (kattrs.y + py) * parent_surf.get_stride() + (kattrs.x + px) * 4
+            ci = py * child.get_stride() + px * 4
+            if pi < 0 or pi + 3 >= len(parent) or ci + 3 >= len(child_data):
+                return False
+            samples.append((
+                parent[pi], parent[pi + 1], parent[pi + 2],
+                child_data[ci], child_data[ci + 1], child_data[ci + 2],
+            ))
+        return coverage_matches(samples)
 
     def apply_effects(self, surf, opacity, dim):
         if opacity >= 0.999 and dim <= 0.001:
@@ -566,7 +653,7 @@ class DesktopCapture:
         surf.mark_dirty()
         return surf
 
-    def paint_window(self, cr, win, abs_x, abs_y, skip_ids, focus_ids):
+    def paint_window(self, cr, win, abs_x, abs_y, skip_ids, focus_ids, parent_applied=False, dim=None):
         attrs = self.attrs(win)
         if attrs is None:
             return
@@ -576,7 +663,8 @@ class DesktopCapture:
                 if kattrs is None:
                     continue
                 self.paint_window(
-                    cr, kid, abs_x + kattrs.x, abs_y + kattrs.y, skip_ids, focus_ids
+                    cr, kid, abs_x + kattrs.x, abs_y + kattrs.y, skip_ids, focus_ids,
+                    parent_applied, dim,
                 )
             return
         if win in skip_ids or self.class_name(win) == TINT_CLASS:
@@ -594,30 +682,60 @@ class DesktopCapture:
         if pixmap:
             self.x11.XFreePixmap(self.dpy, pixmap)
         covered = set()
+        solid_kids = []
         if surf is not None:
+            import cairo
+
             for kid in self.children(win):
+                kattrs = self.attrs(kid)
+                if kattrs is None:
+                    continue
                 if self.class_name(kid) in SOLID_CLASSES:
+                    solid_kids.append(kid)
+                    continue
+                if self.parent_covers_child(surf, kid, kattrs):
+                    covered.add(kid)
+            child_cr = cairo.Context(surf)
+            for kid in self.children(win):
+                if kid in covered or kid in solid_kids:
                     continue
                 kattrs = self.attrs(kid)
-                if kattrs is not None and self.parent_covers_child(surf, kid, kattrs):
-                    covered.add(kid)
+                if kattrs is None:
+                    continue
+                self.paint_window(
+                    child_cr, kid, kattrs.x, kattrs.y, skip_ids, focus_ids,
+                    False, dim,
+                )
             top = self.toplevel(win)
             cls = self.class_name(win)
             solid = cls in SOLID_CLASSES or self.class_name(top) in SOLID_CLASSES
             focused = win in focus_ids or top in focus_ids
-            opacity, dim = window_effects(focused, solid=solid)
-            self.apply_effects(surf, opacity, dim)
+            fullscreen = self.is_fullscreen(win) or self.is_fullscreen(top)
+            menu = self.is_menu(win) or self.is_menu(top)
+            opacity, fade = child_effects(
+                parent_applied, focused, solid=solid, fullscreen=fullscreen,
+                menu=menu, dim=dim,
+            )
+            self.apply_effects(surf, opacity, fade)
             cr.set_source_surface(surf, abs_x, abs_y)
             cr.paint()
-        for kid in self.children(win):
-            if kid in covered:
-                continue
+        for kid in solid_kids:
             kattrs = self.attrs(kid)
             if kattrs is None:
                 continue
             self.paint_window(
-                cr, kid, abs_x + kattrs.x, abs_y + kattrs.y, skip_ids, focus_ids
+                cr, kid, abs_x + kattrs.x, abs_y + kattrs.y, skip_ids, focus_ids,
+                False, dim,
             )
+        if surf is None:
+            for kid in self.children(win):
+                kattrs = self.attrs(kid)
+                if kattrs is None:
+                    continue
+                self.paint_window(
+                    cr, kid, abs_x + kattrs.x, abs_y + kattrs.y, skip_ids, focus_ids,
+                    parent_applied, dim,
+                )
 
     def grab(self, skip_ids):
         import cairo
@@ -637,11 +755,12 @@ class DesktopCapture:
         self.x11.XSync(self.dpy, 0)
         active = self.prop_window(b"_NET_ACTIVE_WINDOW")
         focus_ids = self.family(active) if active else set()
+        dim = read_inactive_dim()
         for kid in self.children(self.root):
             attrs = self.attrs(kid)
             if attrs is None:
                 continue
-            self.paint_window(cr, kid, attrs.x, attrs.y, skip_ids, focus_ids)
+            self.paint_window(cr, kid, attrs.x, attrs.y, skip_ids, focus_ids, False, dim)
         canvas.flush()
         return canvas
 
