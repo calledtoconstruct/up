@@ -34,9 +34,36 @@ need_redshift() {
     fi
 }
 
+# Virtio ignores the RandR gamma ramp, so those displays also get a warm tint.
+# Match a virtio display controller, not every virtio disk or network device.
+virtio_display() {
+    local sys="${UP_NIGHT_LIGHT_SYSFS:-/sys}"
+    local vendor class
+    for vendor in "$sys"/bus/pci/devices/*/vendor; do
+        [ -f "$vendor" ] || continue
+        grep -qi '^0x1af4$' "$vendor" || continue
+        class="${vendor%/vendor}/class"
+        [ -f "$class" ] || continue
+        if grep -qi '^0x03' "$class"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+tint() {
+    if ! virtio_display; then
+        return 0
+    fi
+    if command -v up-night-light-tint >/dev/null 2>&1; then
+        up-night-light-tint "$1" || true
+    fi
+}
+
 turn_on() {
     need_redshift
     redshift -P -O "$TEMP_ON" >/dev/null
+    tint --on
     save_state on
     notify "Night Light" "On"
 }
@@ -44,6 +71,7 @@ turn_on() {
 turn_off() {
     need_redshift
     redshift -x >/dev/null 2>&1 || true
+    tint --off
     save_state off
     notify "Night Light" "Off"
 }
@@ -52,6 +80,7 @@ restore() {
     if [ "$(saved_state)" = "on" ]; then
         need_redshift
         redshift -P -O "$TEMP_ON" >/dev/null
+        tint --on
     fi
 }
 
