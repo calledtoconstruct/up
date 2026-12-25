@@ -142,6 +142,30 @@ if [ -x "$helper" ]; then
 	else
 		bad "Turing install did not write NVIDIA config"
 	fi
+
+	: >"$tmp/pacman.log"
+	PATH="$tmp/bin:$PATH" FAKE_LSPCI="$tmp/hybrid.pci" PACMAN_LOG="$tmp/pacman.log" \
+		UP_GPU_SYSROOT="$tmp/sysroot-hybrid" "$helper" --install
+	if grep -q 'nvidia-open' "$tmp/pacman.log" && grep -q 'vulkan-intel' "$tmp/pacman.log"; then
+		ok "hybrid install asks for Intel and NVIDIA packages"
+	else
+		bad "hybrid install pacman log: $(cat "$tmp/pacman.log")"
+	fi
+	if [ -f "$tmp/sysroot-hybrid/etc/X11/xorg.conf.d/20-nvidia.conf" ]; then
+		bad "hybrid install forced the NVIDIA Xorg driver"
+	else
+		ok "hybrid install leaves the Intel display driver in place"
+	fi
+
+	mkdir -p "$tmp/sysroot-keep/etc/X11/xorg.conf.d"
+	printf 'local nvidia edit\n' >"$tmp/sysroot-keep/etc/X11/xorg.conf.d/20-nvidia.conf"
+	PATH="$tmp/bin:$PATH" FAKE_LSPCI="$tmp/rtx3060.pci" PACMAN_LOG="$tmp/pacman.log" \
+		UP_GPU_SYSROOT="$tmp/sysroot-keep" "$helper" --configure
+	if grep -q 'local nvidia edit' "$tmp/sysroot-keep/etc/X11/xorg.conf.d/20-nvidia.conf"; then
+		ok "an existing NVIDIA Xorg file is left in place"
+	else
+		bad "configure overwrote a local NVIDIA Xorg file"
+	fi
 else
 	bad "cannot check GPU package choice without gpu-drivers.sh"
 fi

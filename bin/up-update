@@ -288,12 +288,15 @@ fi
 # --- Default packages a new install already has ---
 echo "→ Installing missing default packages..."
 # shellcheck disable=SC2086
-pacman -S --noconfirm --needed $ESSENTIAL_PACKAGES $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES
+pacman -S --noconfirm --needed $(essential_packages_for_machine) $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES
 # shellcheck disable=SC2086
 pacman -S --noconfirm --needed $UP_PACKAGES
 
 echo "→ Installing detected GPU drivers..."
-bash "$UP_ROOT/configs/scripts/gpu-drivers.sh" --install
+if ! bash "$UP_ROOT/configs/scripts/gpu-drivers.sh" --install; then
+    echo "⚠ GPU driver install reported errors — review output above"
+    PACMAN_FAILED=1
+fi
 
 # --- Config refresh for stock files (diff-aware) ---
 CONFIG_FILES=(

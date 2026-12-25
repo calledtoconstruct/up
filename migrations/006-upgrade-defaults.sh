@@ -17,7 +17,7 @@ setup_up_pkgs_repo
 pacman -Syu --noconfirm
 
 # shellcheck disable=SC2086
-pacman -S --noconfirm --needed $ESSENTIAL_PACKAGES $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES
+pacman -S --noconfirm --needed $(essential_packages_for_machine) $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES
 # shellcheck disable=SC2086
 pacman -S --noconfirm --needed $UP_PACKAGES
 

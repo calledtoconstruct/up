@@ -119,6 +119,12 @@ else
 	bad "finish restarted the bar when nothing was needed"
 fi
 
+if grep -q 'up-clipboard-watch' "$finish" && grep -q 'up-night-light --restore' "$finish"; then
+	ok "finish starts the clipboard watcher and restores night light"
+else
+	bad "finish leaves night light and clipboard history for the next login"
+fi
+
 kill "$bar_pid" >/dev/null 2>&1 || true
 wait "$bar_pid" 2>/dev/null || true
 

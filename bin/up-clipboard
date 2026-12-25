@@ -9,6 +9,7 @@ MAX_ITEMS=20
 MAX_CHARS=4096
 
 mkdir -p "$STATE_DIR"
+chmod 700 "$STATE_DIR"
 
 json_escape() {
     python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()), end="")'
@@ -19,6 +20,11 @@ current_clip() {
         return 1
     fi
     xclip -selection clipboard -o 2>/dev/null || true
+}
+
+protect_history() {
+    [ -f "$HIST" ] && chmod 600 "$HIST"
+    [ -f "$LOCK" ] && chmod 600 "$LOCK"
 }
 
 latest_text() {
@@ -71,22 +77,41 @@ PY
 }
 
 record() {
-    local text latest
-    text=$(current_clip)
-    if [ -z "$text" ]; then
+    local clip text_file latest_file
+    clip=$(mktemp)
+    text_file=$(mktemp)
+    latest_file=$(mktemp)
+    current_clip >"$clip" || true
+    python3 - "$clip" "$MAX_CHARS" "$text_file" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+limit = int(sys.argv[2])
+if len(text) > limit:
+    text = text[:limit]
+open(sys.argv[3], "w", encoding="utf-8").write(text)
+PY
+    rm -f "$clip"
+    if [ ! -s "$text_file" ]; then
+        rm -f "$text_file" "$latest_file"
         return 0
-    fi
-    if [ "${#text}" -gt "$MAX_CHARS" ]; then
-        text=${text:0:$MAX_CHARS}
     fi
     exec 9>"$LOCK"
     flock 9
-    latest=$(latest_text)
-    if [ "$text" = "$latest" ]; then
+    latest_text >"$latest_file"
+    if cmp -s "$text_file" "$latest_file"; then
+        rm -f "$text_file" "$latest_file"
+        protect_history
         return 0
     fi
-    printf '{"text":%s}\n' "$(printf '%s' "$text" | json_escape)" >>"$HIST"
+    python3 - "$HIST" "$text_file" <<'PY'
+import json, sys
+path, text = sys.argv[1], open(sys.argv[2], encoding="utf-8").read()
+with open(path, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
+PY
+    rm -f "$text_file" "$latest_file"
     trim_history
+    protect_history
 }
 
 item_at() {
@@ -123,8 +148,11 @@ copy_item() {
         echo "copy needs an index" >&2
         exit 1
     fi
-    text=$(item_at "$index")
-    printf '%s' "$text" | xclip -selection clipboard
+    local clip
+    clip=$(mktemp)
+    item_at "$index" >"$clip"
+    xclip -selection clipboard <"$clip"
+    rm -f "$clip"
 }
 
 list_items() {

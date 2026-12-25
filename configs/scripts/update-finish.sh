@@ -101,8 +101,34 @@ update_finish_reboot() {
 	systemctl reboot
 }
 
+update_finish_session_helpers() {
+	local user home uid
+	user=$(update_finish_user) || return 0
+	home=$(getent passwd "$user" | cut -d: -f6)
+	uid=$(id -u "$user")
+	[ -n "$home" ] || return 0
+	if [ -x /usr/local/bin/up-night-light ]; then
+		if [ "$(id -u)" -eq 0 ]; then
+			sudo -u "$user" -- env HOME="$home" USER="$user" DISPLAY="${DISPLAY:-:0}" \
+				XDG_RUNTIME_DIR="/run/user/$uid" /usr/local/bin/up-night-light --restore || true
+		else
+			/usr/local/bin/up-night-light --restore || true
+		fi
+	fi
+	if [ -x /usr/local/bin/up-clipboard-watch ] && ! pgrep -u "$user" -f up-clipboard-watch >/dev/null 2>&1; then
+		if [ "$(id -u)" -eq 0 ]; then
+			sudo -u "$user" -- env HOME="$home" USER="$user" DISPLAY="${DISPLAY:-:0}" \
+				XDG_RUNTIME_DIR="/run/user/$uid" /usr/local/bin/up-clipboard-watch \
+				>/dev/null 2>&1 &
+		else
+			/usr/local/bin/up-clipboard-watch >/dev/null 2>&1 &
+		fi
+	fi
+}
+
 update_finish() {
 	local bar=0 reboot=0 choice recommended
+	update_finish_session_helpers
 	update_finish_bar_stale && bar=1
 	update_finish_reboot_needed && reboot=1
 

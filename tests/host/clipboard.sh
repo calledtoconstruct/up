@@ -134,6 +134,44 @@ else
 	bad "Setup does not list Clipboard"
 fi
 
+printf 'kept newline\n' >"$XCLIP_STORE"
+bash "$helper" record
+if python3 - "$hist" <<'PY'
+import json, sys
+last = ""
+with open(sys.argv[1], encoding="utf-8") as fh:
+    for line in fh:
+        line = line.strip()
+        if line:
+            last = json.loads(line).get("text", "")
+raise SystemExit(0 if last == "kept newline\n" else 1)
+PY
+then
+	ok "record keeps a trailing newline"
+else
+	bad "record dropped a trailing newline"
+fi
+
+printf 'other\n' >"$XCLIP_STORE"
+bash "$helper" copy 0
+if python3 - "$XCLIP_STORE" <<'PY'
+import sys
+raise SystemExit(0 if open(sys.argv[1], encoding="utf-8").read() == "kept newline\n" else 1)
+PY
+then
+	ok "copy restores a trailing newline"
+else
+	bad "copy dropped a trailing newline: $(od -An -tx1 "$XCLIP_STORE")"
+fi
+
+mode_dir=$(stat -c '%a' "$HOME/.local/state/up")
+mode_hist=$(stat -c '%a' "$hist")
+if [ "$mode_dir" = 700 ] && [ "$mode_hist" = 600 ]; then
+	ok "clipboard history is private to the user"
+else
+	bad "clipboard history modes are dir=$mode_dir file=$mode_hist"
+fi
+
 if [ "$fail" -ne 0 ]; then
 	echo "clipboard: FAIL"
 	exit 1

@@ -58,8 +58,15 @@ if grep -q 'SYSTEM_PACKAGES' "$update" && grep -q 'UP_PACKAGES' "$update" \
 else
 	bad "up-update does not install missing default packages"
 fi
+groups="$ROOT/configs/scripts/package-groups.sh"
+if grep -q 'essential_packages_for_machine' "$update" \
+	&& grep -q 'xorg-server' "$groups" && grep -q 'xf86-input-libinput' "$groups"; then
+	ok "up-update keeps a fallback Xorg stack"
+else
+	bad "up-update installs XLibre packages on a fallback Xorg machine"
+fi
 syu_line=$(line_of 'pacman -Syu --noconfirm' "$update")
-needed_line=$(line_of 'pacman -S --noconfirm --needed $ESSENTIAL_PACKAGES' "$update")
+needed_line=$(line_of 'essential_packages_for_machine' "$update")
 if [ -n "$syu_line" ] && [ -n "$needed_line" ] && [ "$syu_line" -lt "$needed_line" ]; then
 	ok "up-update upgrades the system before installing missing defaults"
 else
@@ -73,6 +80,16 @@ if [ -x "$mig" ] && grep -q 'setup_up_pkgs_repo' "$mig" \
 	ok "migration 006 upgrades an existing install to the default packages"
 else
 	bad "migration 006 does not bring an existing install up to the default packages"
+fi
+if grep -q 'essential_packages_for_machine' "$mig"; then
+	ok "migration 006 keeps a fallback Xorg stack"
+else
+	bad "migration 006 installs XLibre packages on a fallback Xorg machine"
+fi
+if grep -q 'gpu-drivers.sh' "$update" && grep -Eq 'if ! bash .*gpu-drivers.sh.*--install' "$update"; then
+	ok "a GPU driver install failure does not abort the update"
+else
+	bad "up-update stops when GPU driver install fails"
 fi
 
 if grep -q 'SigLevel = Never' "$pkgs_sh"; then
