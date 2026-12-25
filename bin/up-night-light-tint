@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+# Warm overlay for displays that ignore RandR gamma, such as virtio.
+# Maps only while a compositor is running, so an ARGB window cannot blank X.
+import os
+import signal
+import sys
+import time
+
+PID_NAME = "up-night-light-tint.pid"
+
+
+def runtime_dir():
+    path = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return path
+
+
+def pid_path():
+    return os.path.join(runtime_dir(), PID_NAME)
+
+
+def read_pid():
+    try:
+        with open(pid_path(), "r", encoding="utf-8") as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def pid_alive(pid):
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def stop_tint():
+    pid = read_pid()
+    if pid_alive(pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        for _ in range(20):
+            if not pid_alive(pid):
+                break
+            time.sleep(0.05)
+        if pid_alive(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    try:
+        os.unlink(pid_path())
+    except OSError:
+        pass
+
+
+def composited():
+    import gi
+
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk
+
+    screen = Gdk.Screen.get_default()
+    return bool(screen is not None and screen.is_composited())
+
+
+def wait_for_compositor():
+    for _ in range(15):
+        try:
+            if composited():
+                return True
+        except Exception:
+            pass
+        time.sleep(0.2)
+    return False
+
+
+def daemonize():
+    if os.fork() > 0:
+        os._exit(0)
+    os.setsid()
+    if os.fork() > 0:
+        os._exit(0)
+    os.chdir("/")
+    sys.stdin.close()
+    devnull = os.open(os.devnull, os.O_RDWR)
+    os.dup2(devnull, 1)
+    os.dup2(devnull, 2)
+
+
+def run_overlay():
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk
+    import cairo
+
+    windows = []
+
+    def paint(_widget, cr):
+        cr.set_source_rgba(1.0, 0.45, 0.08, 0.28)
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.paint()
+        return False
+
+    def make_window(geo):
+        win = Gtk.Window(type=Gtk.WindowType.POPUP)
+        win.set_app_paintable(True)
+        win.set_decorated(False)
+        win.set_accept_focus(False)
+        win.set_focus_on_map(False)
+        win.set_keep_above(True)
+        win.set_skip_taskbar_hint(True)
+        win.set_skip_pager_hint(True)
+        win.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
+        visual = win.get_screen().get_rgba_visual()
+        if visual is not None:
+            win.set_visual(visual)
+        win.set_default_size(geo.width, geo.height)
+        win.move(geo.x, geo.y)
+        win.connect("draw", paint)
+        win.realize()
+        gdk_win = win.get_window()
+        if gdk_win is not None:
+            gdk_win.set_override_redirect(True)
+            gdk_win.input_shape_combine_region(cairo.Region(), 0, 0)
+        win.show_all()
+        windows.append(win)
+
+    display = Gdk.Display.get_default()
+    if display is None:
+        return
+    for index in range(display.get_n_monitors()):
+        monitor = display.get_monitor(index)
+        if monitor is None:
+            continue
+        make_window(monitor.get_geometry())
+    if not windows:
+        screen = Gdk.Screen.get_default()
+        geo = Gdk.Rectangle()
+        geo.x = 0
+        geo.y = 0
+        geo.width = screen.get_width() if screen is not None else 1280
+        geo.height = screen.get_height() if screen is not None else 800
+        make_window(geo)
+
+    def quit_loop(*_args):
+        Gtk.main_quit()
+
+    signal.signal(signal.SIGTERM, quit_loop)
+    signal.signal(signal.SIGINT, quit_loop)
+    Gtk.main()
+    for win in windows:
+        win.destroy()
+
+
+def start_tint():
+    if pid_alive(read_pid()):
+        return
+    if not os.environ.get("DISPLAY"):
+        return
+    if not wait_for_compositor():
+        return
+    daemonize()
+    with open(pid_path(), "w", encoding="utf-8") as fh:
+        fh.write(str(os.getpid()))
+    try:
+        run_overlay()
+    finally:
+        try:
+            os.unlink(pid_path())
+        except OSError:
+            pass
+
+
+def main():
+    arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg == "--on":
+        start_tint()
+        return
+    if arg == "--off":
+        stop_tint()
+        return
+    sys.stderr.write("Usage: up-night-light-tint [--on|--off]\n")
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

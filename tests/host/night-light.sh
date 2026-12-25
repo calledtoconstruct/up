@@ -135,6 +135,70 @@ else
 	bad "the display panel has no night light setting"
 fi
 
+# Virtio ignores RandR gamma, so night light also paints a warm tint there.
+# A display whose gamma is applied keeps the redshift path alone.
+mkdir -p "$tmp/bin" "$tmp/sys/bus/pci/devices/0000:00:01.0"
+cat >"$tmp/bin/up-night-light-tint" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"${TINT_LOG:?}"
+exit 0
+EOF
+chmod +x "$tmp/bin/up-night-light-tint"
+export TINT_LOG="$tmp/tint.log"
+: >"$TINT_LOG"
+printf '0x1af4\n' >"$tmp/sys/bus/pci/devices/0000:00:01.0/vendor"
+: >"$REDSHIFT_LOG"
+UP_NIGHT_LIGHT_SYSFS="$tmp/sys" bash "$helper" --on
+if grep -F -- '--on' "$TINT_LOG" >/dev/null && [ "$(cat "$HOME/.config/up/night-light")" = "on" ]; then
+	ok "night light on a virtio display also starts the visible tint"
+else
+	bad "virtio night light did not start the tint: $(tr '\n' ' ' <"$TINT_LOG")"
+fi
+: >"$TINT_LOG"
+UP_NIGHT_LIGHT_SYSFS="$tmp/sys" bash "$helper" --off
+if grep -F -- '--off' "$TINT_LOG" >/dev/null && [ "$(cat "$HOME/.config/up/night-light")" = "off" ]; then
+	ok "night light off stops the visible tint"
+else
+	bad "virtio night light off did not stop the tint: $(tr '\n' ' ' <"$TINT_LOG")"
+fi
+: >"$TINT_LOG"
+printf '0x8086\n' >"$tmp/sys/bus/pci/devices/0000:00:01.0/vendor"
+UP_NIGHT_LIGHT_SYSFS="$tmp/sys" bash "$helper" --on
+if [ ! -s "$TINT_LOG" ]; then
+	ok "night light on a gamma display does not start the virtio tint"
+else
+	bad "a non-virtio display started the tint: $(tr '\n' ' ' <"$TINT_LOG")"
+fi
+bash "$helper" --off >/dev/null
+
+tint="$ROOT/bin/up-night-light-tint"
+if [ -x "$tint" ]; then
+	ok "up-night-light-tint is executable"
+else
+	bad "up-night-light-tint is missing"
+fi
+
+# blur method none plus a rule that turns blur back on crashes picom.
+rules="$ROOT/configs/picom/rules.conf"
+if grep -F 'blur-background = true' "$rules" >/dev/null; then
+	bad "picom rules turn blur back on"
+else
+	ok "picom rules leave blur to the compositor profile"
+fi
+
+hostcc="$ROOT/../upquick/src/menu/host.cc"
+stamp="$ROOT/../upquick/src/bar/controller.cc"
+if grep -F 'action == "night-light"' "$hostcc" >/dev/null; then
+	ok "the display panel reloads after night light"
+else
+	bad "the display panel does not reload after night light"
+fi
+if grep -F 'desk_file("night-light")' "$stamp" >/dev/null; then
+	ok "a night light change refreshes the screens snapshot"
+else
+	bad "the screens snapshot ignores the night light file"
+fi
+
 if [ "$fail" -ne 0 ]; then
 	echo "night-light: FAIL"
 	exit 1
