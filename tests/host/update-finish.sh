@@ -39,8 +39,10 @@ export UP_FINISH_LAUNCH="$tmp/launch.sh"
 export UP_FINISH_LOG="$tmp/finish.log"
 export UP_NIGHT_LIGHT="$tmp/night-light"
 export UP_CLIPBOARD_WATCH="$tmp/clipboard-watch"
+export UP_FINISH_PICOM="$tmp/picom-restart.sh"
 export UP_WATCH_PID="$tmp/watch.pid"
 export UP_NIGHT_LOG="$tmp/night.log"
+export UP_PICOM_LOG="$tmp/picom.log"
 cat >"$tmp/night-light" <<'EOF'
 #!/bin/bash
 printf 'night %s\n' "$*" >>"${UP_NIGHT_LOG:?}"
@@ -50,7 +52,11 @@ cat >"$tmp/clipboard-watch" <<'EOF'
 printf '%s\n' "$$" >"${UP_WATCH_PID:?}"
 sleep 30
 EOF
-chmod +x "$tmp/night-light" "$tmp/clipboard-watch"
+cat >"$tmp/picom-restart.sh" <<'EOF'
+#!/bin/bash
+printf 'picom\n' >>"${UP_PICOM_LOG:?}"
+EOF
+chmod +x "$tmp/night-light" "$tmp/clipboard-watch" "$tmp/picom-restart.sh"
 
 cat >"$tmp/launch.sh" <<'EOF'
 #!/bin/bash
@@ -135,8 +141,14 @@ fi
 
 pkill -f "$tmp/clipboard-watch" >/dev/null 2>&1 || true
 : >"$UP_NIGHT_LOG"
+: >"$UP_PICOM_LOG"
 rm -f "$UP_WATCH_PID"
 bash -c 'source "$1"; update_finish_session_helpers' _ "$finish"
+if grep -q picom "$UP_PICOM_LOG"; then
+	ok "finish restarts picom so a refreshed night-light rule is live"
+else
+	bad "finish left the running picom on the previous rules"
+fi
 if grep -q 'night --restore' "$UP_NIGHT_LOG"; then
 	ok "finish restores night light"
 else
