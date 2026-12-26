@@ -66,7 +66,7 @@ else
 	bad "up-update installs XLibre packages on a fallback Xorg machine"
 fi
 syu_line=$(line_of 'pacman -Syu --noconfirm' "$update")
-needed_line=$(line_of 'essential_packages_for_machine' "$update")
+needed_line=$(line_of 'pacman -S --noconfirm --needed $(essential_packages_for_machine)' "$update")
 if [ -n "$syu_line" ] && [ -n "$needed_line" ] && [ "$syu_line" -lt "$needed_line" ]; then
 	ok "up-update upgrades the system before installing missing defaults"
 else

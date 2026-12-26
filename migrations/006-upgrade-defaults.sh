@@ -12,10 +12,16 @@ source "$UP_ROOT/configs/scripts/package-groups.sh"
 source "$UP_ROOT/configs/scripts/up-pkgs.sh"
 # shellcheck source=../configs/scripts/desktop-extras.sh
 source "$UP_ROOT/configs/scripts/desktop-extras.sh"
+# shellcheck source=../configs/scripts/up-upgrade-prep.sh
+source "$UP_ROOT/configs/scripts/up-upgrade-prep.sh"
 
 setup_up_pkgs_repo
+# shellcheck disable=SC2086
+up_clear_pending_package_conflicts $(essential_packages_for_machine) $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES $UP_PACKAGES
 pacman -Syu --noconfirm
 
+# shellcheck disable=SC2086
+up_clear_unowned_package_files $(essential_packages_for_machine) $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES $UP_PACKAGES
 # shellcheck disable=SC2086
 pacman -S --noconfirm --needed $(essential_packages_for_machine) $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES
 # shellcheck disable=SC2086

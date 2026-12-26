@@ -156,6 +156,9 @@ VENDOR_ROOT="/usr/local/share/up"
 
 echo "→ Pulling latest Up from git..."
 git config --global --add safe.directory "$UP_ROOT" 2>/dev/null || true
+# shellcheck source=../configs/scripts/up-upgrade-prep.sh
+source "$UP_ROOT/configs/scripts/up-upgrade-prep.sh"
+up_restore_vendor_git
 if [ -d "$UP_ROOT/.git" ]; then
     GIT_TERMINAL_PROMPT=0
     export GIT_TERMINAL_PROMPT
@@ -228,6 +231,14 @@ source "$UP_ROOT/configs/scripts/up-pkgs.sh"
 echo "→ Configuring the signed up-pkgs repository..."
 setup_up_pkgs_repo
 
+# Overlay files copied onto package paths are unowned, and pacman
+# refuses to replace them. Clear only those incoming package files.
+# shellcheck disable=SC1091
+source "$UP_ROOT/configs/scripts/package-groups.sh" 2>/dev/null || true
+echo "→ Clearing unowned files that incoming packages will install..."
+# shellcheck disable=SC2086
+up_clear_pending_package_conflicts $(essential_packages_for_machine) $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES $UP_PACKAGES
+
 # Upgrade installed packages before adding anything new, so a later
 # pacman -S cannot pull a newer library onto an older system.
 echo "→ Updating system packages (pacman -Syu)..."
@@ -287,6 +298,8 @@ fi
 
 # --- Default packages a new install already has ---
 echo "→ Installing missing default packages..."
+# shellcheck disable=SC2086
+up_clear_unowned_package_files $(essential_packages_for_machine) $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES $UP_PACKAGES
 # shellcheck disable=SC2086
 pacman -S --noconfirm --needed $(essential_packages_for_machine) $SYSTEM_PACKAGES $SHELL_TOOLS $COSMETIC_PACKAGES
 # shellcheck disable=SC2086
