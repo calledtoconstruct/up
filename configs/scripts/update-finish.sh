@@ -101,12 +101,40 @@ update_finish_reboot() {
 	systemctl reboot
 }
 
+update_finish_restart_picom() {
+	if [ -n "${UP_FINISH_PICOM:-}" ]; then
+		"$UP_FINISH_PICOM"
+		return
+	fi
+	local user home uid
+	user=$(update_finish_user) || return 0
+	home=$(getent passwd "$user" | cut -d: -f6)
+	uid=$(id -u "$user")
+	[ -n "$home" ] || return 0
+	if [ "$(id -u)" -eq 0 ]; then
+		sudo -u "$user" -- env HOME="$home" USER="$user" DISPLAY="${DISPLAY:-:0}" \
+			XDG_RUNTIME_DIR="/run/user/$uid" \
+			bash -c 'pgrep -u "$USER" -x picom >/dev/null || exit 0
+			         pkill -u "$USER" -x picom || true
+			         sleep 0.2
+			         picom --daemon --config "$HOME/.config/picom/config"' || true
+	else
+		pgrep -u "$(id -u)" -x picom >/dev/null || return 0
+		pkill -u "$(id -u)" -x picom || true
+		sleep 0.2
+		picom --daemon --config "$home/.config/picom/config" || true
+	fi
+}
+
 update_finish_session_helpers() {
 	local user home uid night watch
 	user=$(update_finish_user) || return 0
 	home=$(getent passwd "$user" | cut -d: -f6)
 	uid=$(id -u "$user")
 	[ -n "$home" ] || return 0
+	# up-update rewrites picom rules, then restores night light. The running
+	# compositor keeps the old rules until it is restarted.
+	update_finish_restart_picom
 	night="${UP_NIGHT_LIGHT:-/usr/local/bin/up-night-light}"
 	watch="${UP_CLIPBOARD_WATCH:-/usr/local/bin/up-clipboard-watch}"
 	if [ -x "$night" ]; then

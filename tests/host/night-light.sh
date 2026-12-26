@@ -421,6 +421,31 @@ else
 	ok "picom rules leave blur to the compositor profile"
 fi
 
+# The overlay covers the whole screen. Picom then unredirects, window
+# pixmaps fail, and the next refresh paints those windows black.
+overlay_unredir=$(python3 - "$rules" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+match = re.search(
+    r"match = \"class_g = 'Up-night-light-tint' \|\| name = 'up-night-light-tint'\";(.*?)\n\},",
+    text,
+    re.S,
+)
+if not match:
+    print("missing-rule")
+    raise SystemExit(0)
+found = re.search(r"^\s*unredir\s*=\s*(\w+)\s*;", match.group(1), re.M)
+print(found.group(1) if found else "unset")
+PY
+)
+if [ "$overlay_unredir" = "false" ]; then
+	ok "the night light overlay keeps windows redirected"
+else
+	bad "the night light overlay still lets picom unredirect the screen: ${overlay_unredir:-missing}"
+fi
+
 hostcc="$ROOT/../upquick/src/menu/host.cc"
 stamp="$ROOT/../upquick/src/bar/controller.cc"
 if grep -F 'action == "night-light"' "$hostcc" >/dev/null; then
