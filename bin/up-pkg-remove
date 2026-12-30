@@ -16,7 +16,7 @@ pick_packages() {
         return
     fi
     if [ -n "${DISPLAY:-}" ]; then
-        "${UP_ROOT:-/usr/local/share/up}/bin/up-dmenu" "Remove package(s)"
+        pacman -Qq | "${UP_ROOT:-/usr/local/share/up}/bin/up-dmenu" "Remove package(s)"
         return
     fi
     read -r -p "Package name(s) to remove: " names

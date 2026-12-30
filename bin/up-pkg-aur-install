@@ -33,7 +33,7 @@ pick_packages() {
         return
     fi
     if [ -n "${DISPLAY:-}" ]; then
-        "$UP_ROOT/bin/up-dmenu" "AUR package name(s)"
+        yay -Slqa | "$UP_ROOT/bin/up-dmenu" "AUR package name(s)"
         return
     fi
     read -r -p "AUR package name(s): " names

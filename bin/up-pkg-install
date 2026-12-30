@@ -19,7 +19,7 @@ pick_packages() {
         return
     fi
     if [ -n "${DISPLAY:-}" ]; then
-        "$UP_ROOT/bin/up-dmenu" "Package name(s)"
+        pacman -Slq | "$UP_ROOT/bin/up-dmenu" "Package name(s)"
         return
     fi
     read -r -p "Package name(s): " names

@@ -144,6 +144,12 @@ need README.md 'Up ISO' \
 	"README documents the Up ISO"
 need bin/up-pkg-remove 'Type yes to remove' \
 	"package remove asks for yes"
+need bin/up-pkg-install 'pacman -Slq \| .*up-dmenu' \
+	"package install fallback pipes package names to the picker"
+need bin/up-pkg-aur-install 'yay -Slqa \| .*up-dmenu' \
+	"AUR install fallback pipes package names to the picker"
+need bin/up-pkg-remove 'pacman -Qq \| .*up-dmenu' \
+	"package remove fallback pipes installed names to the picker"
 need bin/up-add-user 'Press Enter to close' \
 	"add user waits before the window closes"
 need configs/scripts/system-menu.sh 'not installed on this system' \
