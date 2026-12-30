@@ -48,12 +48,12 @@ set_layout() {
     mv "$temp_config" "$I3_CONFIG"
     chmod 644 "$I3_CONFIG" 2>/dev/null || true
 
-    i3-msg reload >/dev/null
+    i3-msg reload >/dev/null || true
     # Apply to the focused container immediately (reload only affects new splits)
     if [ "$layout" = "vertical" ]; then
-        i3-msg split v >/dev/null
+        i3-msg split v >/dev/null || true
     else
-        i3-msg split h >/dev/null
+        i3-msg split h >/dev/null || true
     fi
 
     notify-send "Workspace Layout" "New windows split $layout" -u normal

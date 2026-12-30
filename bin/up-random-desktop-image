@@ -26,4 +26,5 @@ else
 fi
 
 apply_desktop_image "$SELECTED_FULL"
-notify-send "Desktop Image Changed" "Applied: $(basename "$SELECTED_FULL")" -u normal
+notify-send "Desktop Image Changed" "Applied: $(basename "$SELECTED_FULL")" -u normal || \
+    echo "Desktop image changed: $SELECTED_FULL"

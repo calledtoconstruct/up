@@ -107,7 +107,7 @@ EOF
 fi
 
 if [ -d /proc/sys ]; then
-    sysctl --system >/dev/null
+    sysctl --system >/dev/null || true
 fi
 
 exit 0

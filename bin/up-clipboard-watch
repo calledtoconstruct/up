@@ -22,7 +22,7 @@ record_once() {
 record_once
 
 if [ "${UP_CLIPBOARD_ONCE:-}" = 1 ]; then
-    clipnotify
+    clipnotify || true
     record_once
     exit 0
 fi

@@ -1424,7 +1424,7 @@ apply_background() {
 
     if [ -n "$bg_path" ] && [ -f "$bg_path" ]; then
         if is_graphical_session; then
-            feh --bg-fill --no-fehbg "$bg_path"
+            feh --bg-fill --no-fehbg "$bg_path" || true
         fi
         # Save background path for restoration on login
         echo "$bg_path" > "$HOME/.config/up-background"

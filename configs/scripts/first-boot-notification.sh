@@ -38,7 +38,7 @@ fi
 if ! nmcli -t -f STATE g | grep -qi connected; then
     notify-send -u normal -t 12000 \
         "Network" \
-        "Not connected. Press Super+Ctrl+W for WiFi, or run nmtui."
+        "Not connected. Press Super+Ctrl+W for WiFi, or run nmtui." || true
 fi
 
 action=$(dunstify -u critical -t 0 \
@@ -52,7 +52,7 @@ action=$(dunstify -u critical -t 0 \
 🌐 Browser: Super+Shift+B
 ⌨️ Keybindings: Super+Shift+K
 
-Run up-quickstart or open the system menu to explore.")
+Run up-quickstart or open the system menu to explore.") || action=dismiss
 
 case "$action" in
     quickstart)

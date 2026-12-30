@@ -231,7 +231,7 @@ set_root_image() {
     local img="$1"
     [ -f "$img" ] || return 0
     [ -n "${DISPLAY:-}" ] || return 0
-    feh --bg-fill --no-fehbg "$img"
+    feh --bg-fill --no-fehbg "$img" || true
 }
 
 playback_list() {
@@ -316,7 +316,7 @@ ready_sound_enabled() {
 play_sound() {
     ready_sound_enabled || return 0
     [ -f "$SOUND" ] || return 0
-    pw-play "$SOUND" >/dev/null
+    pw-play "$SOUND" >/dev/null || true
 }
 
 wait_for_ready() {
@@ -355,7 +355,7 @@ reveal() {
     rm -f "$LOCK" "$FADE_PIDFILE"
     notify-send -u low -t 2500 \
         "Desktop ready" \
-        "Super+Return opens a terminal. Super+Space opens the menu."
+        "Super+Return opens a terminal. Super+Space opens the menu." || true
     play_sound
 }
 
