@@ -1,50 +1,31 @@
 #!/bin/bash
-# Partition Calculation Utilities
-# Shared functions for partition size calculations
-#
-# This file provides a single source of truth for partition size calculations,
-# ensuring consistency between the installation preview (input-watcher.sh)
-# and the actual partitioning (bootstrap.sh and partition scripts).
-#
-# The swap size formula is designed for hibernation support:
-# - RAM < 2GB: 2GB swap (minimum for hibernation)
-# - RAM 2-32GB: swap = RAM (full hibernation support)
-# - RAM > 32GB: 32GB swap (diminishing returns, save disk space)
+# Partition size helpers shared by the installer preview and bootstrap.
+# Swap is sized for hibernation: 2GB below 2GB RAM, RAM up to 32GB, then 32GB.
 
-# Guard against multiple sourcing
-# If this file is sourced multiple times, skip re-execution
 if [ -n "${PARTITION_UTILS_LOADED:-}" ]; then
     return 0
 fi
 PARTITION_UTILS_LOADED=1
 
-# Calculate swap size based on RAM
-# Returns swap size in GB
-# Formula: RAM < 2GB → 2GB, RAM > 32GB → 32GB, else = RAM
 calculate_swap_size() {
     local ram_kb=$(grep MemTotal /proc/meminfo | awk '{print $2}')
     local ram_gb=$((ram_kb / 1024 / 1024))
     echo $((ram_gb > 32 ? 32 : (ram_gb < 2 ? 2 : ram_gb)))
 }
 
-# Calculate RAM size in GB
 get_ram_gb() {
     local ram_kb=$(grep MemTotal /proc/meminfo | awk '{print $2}')
     echo $((ram_kb / 1024 / 1024))
 }
 
-# Calculate root partition size
-# Takes disk size (GB) and swap size (GB) as arguments
-# Subtracts 1GB for EFI/BIOS boot partition
+# Subtracts 1GB for the EFI/BIOS boot partition.
 calculate_root_size() {
     local disk_gb="$1"
     local swap_gb="$2"
     echo $((disk_gb - swap_gb - 1))
 }
 
-# Get all partition sizes as variables
-# Usage: eval "$(get_partition_sizes <disk_size_gb>)"
-# Sets: SWAP_SIZE, ROOT_SIZE, RAM_GB
+# Sets SWAP_SIZE, ROOT_SIZE, RAM_GB. Usage: eval "$(get_partition_sizes <disk_size_gb>)"
 get_partition_sizes() {
     local disk_gb="$1"
     local ram_gb=$(get_ram_gb)

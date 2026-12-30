@@ -1,71 +1,51 @@
 #!/bin/bash
-# Theme Switcher - Uses rofi to pick from the Up theme set
-# Applies selected theme to i3, Alacritty, Rofi, picom, tmux, zsh, starship, nvim
+# Apply a theme to i3, Alacritty, Rofi, picom, tmux, zsh, starship, and nvim.
+# Session start must never open the picker; callers pass --reapply or --theme.
 
 set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
-# Get script directory and source utilities
 SCRIPT_DIR="$UP_ROOT/configs/scripts"
 source "$SCRIPT_DIR/theme-utils.sh"
 
-# Set themes directory from shared function
 THEMES_DIR=$(get_themes_dir)
 
-# Resolve symlinks in themes directory path
 if [ -L "$THEMES_DIR" ]; then
     THEMES_DIR=$(readlink -f "$THEMES_DIR")
 fi
 
-# Allow overriding HOME for setup.sh (chroot environment)
-# Usage: --home /home/username
 HOME_OVERRIDE=""
-
-# Default theme (used during setup)
 DEFAULT_THEME="aetherweft"
 
-# Modes:
-#   --interactive — rofi theme picker (hotkey / system menu / up-switch-theme)
-#   --theme NAME  — apply NAME non-interactively
-#   --reapply     — re-apply current theme from config/state (no picker)
-#   --no-reload   — write theme files only (desktop-agent handles i3/polybar/picom)
-#   (no mode)     — re-apply known theme if set; only open picker when none is known
-# Automation and session start must never open the picker. Prefer --reapply/--theme.
 REAPPLY=false
 WANT_INTERACTIVE=false
 TARGET_THEME=""
 NO_RELOAD=false
 
-# Parse command line arguments
 while [[ $# -gt 0 ]]; do
     case $1 in
         --theme)
-            # Apply specific theme without rofi
             TARGET_THEME="${2:-$DEFAULT_THEME}"
             REAPPLY=false
             WANT_INTERACTIVE=false
             shift 2
             ;;
         --reapply)
-            # Re-apply configured/current theme without opening the picker
             REAPPLY=true
             WANT_INTERACTIVE=false
             shift
             ;;
         --interactive)
-            # Explicit user request for the rofi picker
             WANT_INTERACTIVE=true
             REAPPLY=false
             shift
             ;;
         --no-reload)
-            # Files only; desktop-agent (or caller) performs ordered desktop refresh
             NO_RELOAD=true
             shift
             ;;
         --home)
-            # Override HOME directory for writing config files
             HOME_OVERRIDE="$2"
             shift 2
             ;;
@@ -88,7 +68,6 @@ EOF
     esac
 done
 
-# Set HOME for config file writes (use override if provided)
 if [ -n "$HOME_OVERRIDE" ]; then
     HOME="$HOME_OVERRIDE"
     # --home is the target directory. The caller's XDG_CONFIG_HOME would
@@ -96,7 +75,6 @@ if [ -n "$HOME_OVERRIDE" ]; then
     unset XDG_CONFIG_HOME
 fi
 
-# Read user config (refresh path after possible HOME override)
 USER_CONFIG="$HOME/.config/up/config"
 CONFIG_FILE="$USER_CONFIG"
 FADE=true
@@ -111,25 +89,20 @@ if [ -f "$USER_CONFIG" ]; then
     FONT=$(grep "^font =" "$USER_CONFIG" | sed 's/.*= *//' | sed 's/^"//' | sed 's/"$//')
 fi
 
-# Now set STATE_FILE after HOME is finalized
 STATE_FILE="$HOME/.config/up-theme"
 
-# Read theme from config file
 CONFIG_THEME=$(read_config "theme" | sed 's/^"//' | sed 's/"$//')
 
-# Get current applied theme from state file
 CURRENT_THEME=""
 if [ -f "$STATE_FILE" ]; then
     CURRENT_THEME=$(tr -d '[:space:]' < "$STATE_FILE")
 fi
 
-# Resolve interactive vs non-interactive mode
 if [ "$WANT_INTERACTIVE" = true ]; then
     INTERACTIVE=true
 elif [ -n "$TARGET_THEME" ]; then
     INTERACTIVE=false
 elif [ "$REAPPLY" = true ]; then
-    # Prefer config theme, fall back to last applied state
     TARGET_THEME="${CONFIG_THEME:-$CURRENT_THEME}"
     if [ -z "$TARGET_THEME" ]; then
         echo "Error: --reapply requires a theme in $USER_CONFIG or $STATE_FILE" >&2
@@ -137,7 +110,6 @@ elif [ "$REAPPLY" = true ]; then
     fi
     INTERACTIVE=false
 elif [ -n "$CONFIG_THEME" ] && [ "$CONFIG_THEME" != "$CURRENT_THEME" ]; then
-    # Config was edited to a different theme — apply it without the picker
     echo "Config theme '$CONFIG_THEME' differs from current '$CURRENT_THEME', applying..."
     TARGET_THEME="$CONFIG_THEME"
     INTERACTIVE=false
@@ -147,7 +119,6 @@ elif [ -n "${CONFIG_THEME:-$CURRENT_THEME}" ]; then
     TARGET_THEME="${CONFIG_THEME:-$CURRENT_THEME}"
     INTERACTIVE=false
 else
-    # No theme configured yet — first-run picker
     INTERACTIVE=true
 fi
 
@@ -207,23 +178,19 @@ wait_for_i3_ipc() {
     return 0
 }
 
-# Get theme color value by key (simple version for single-section keys)
 get_theme_color() {
     local theme="$1"
     local key="$2"
     grep "^${key} = " "$THEMES_DIR/${theme}.toml" 2>/dev/null | sed 's/.*= *"\?\([^"]*\)"\?/\1/' | tr -d ' '
 }
 
-# Get alacritty color with fallback to standard colors
 get_alacritty_color() {
     local theme="$1"
-    local subsection="$2"  # "normal" or "bright"
+    local subsection="$2"
     local key="$3"
-    
-    # First try alacritty.normal or alacritty.bright section
+
     local color=$(sed -n "/^\[alacritty.$subsection\]/,/^\[/p" "$THEMES_DIR/${theme}.toml" 2>/dev/null | grep "^${key} = " | sed 's/.*= *"\?\([^"]*\)"\?/\1/' | tr -d ' ')
-    
-    # Fall back to standard colors section
+
     if [ -z "$color" ]; then
         color=$(sed -n "/^\[colors\]/,/^\[/p" "$THEMES_DIR/${theme}.toml" 2>/dev/null | grep "^${key} = " | sed 's/.*= *"\?\([^"]*\)"\?/\1/' | tr -d ' ')
     fi
@@ -231,7 +198,6 @@ get_alacritty_color() {
     echo "$color"
 }
 
-# Apply theme to i3
 apply_i3() {
     local theme="$1"
     local bg=$(get_theme_nested "$theme" "i3" "bg")
@@ -677,20 +643,16 @@ apply_alacritty() {
     local b_white=$(get_alacritty_color "$theme" "bright" "white")
 
     mkdir -p "$HOME/.config/alacritty"
-    
-    # Check if config exists, if not create from default
+
     if [ ! -f "$HOME/.config/alacritty/alacritty.toml" ]; then
         cp "$UP_ROOT/configs/alacritty/alacritty.toml" "$HOME/.config/alacritty/alacritty.toml" 2>/dev/null || true
     fi
 
     local alacritty_config="$HOME/.config/alacritty/alacritty.toml"
 
-    # Update font family
     sed -i "s/font.family = .*/font.family = \"$FONT\"/" "$alacritty_config" 2>/dev/null || true
-    
-    # Create or update the theme section with proper markers
+
     if grep -q "# ===== THEME COLORS" "$alacritty_config" 2>/dev/null; then
-        # Replace existing theme section
         sed -i "/# ===== THEME COLORS =====/,/# ===== END THEME COLORS =====/c\\
 # ===== THEME COLORS =====\\
 # Auto-generated by switch-theme.sh\\
@@ -766,7 +728,6 @@ EOF
     echo "→ Applied theme to Alacritty"
 }
 
-# Apply theme to tmux
 apply_tmux() {
     local theme="$1"
     local bg=$(get_theme_nested "$theme" "i3" "bg")
@@ -803,30 +764,22 @@ EOF
     echo "→ Applied theme to zsh"
 }
 
-# Apply theme to starship
 apply_starship() {
     local theme="$1"
-    # Get colors from starship section, falls back to [colors] automatically
     local accent=$(get_theme_nested "$theme" "starship" "accent")
     local fg=$(get_theme_nested "$theme" "starship" "foreground")
     local bg=$(get_theme_nested "$theme" "starship" "background")
     local urgent=$(get_theme_nested "$theme" "starship" "urgent")
 
-    # Only update the theme values in the user's starship config, preserving the rest
-    # This is done by replacing the comment-bounded section
     mkdir -p "$HOME/.config"
-    
-    # Check if config exists, if not create from default
+
     if [ ! -f "$HOME/.config/starship.toml" ]; then
         cp "$UP_ROOT/configs/starship.toml" "$HOME/.config/starship.toml" 2>/dev/null || true
     fi
-    
-    # Use sed to replace just the theme values between markers
+
     local starship_config="$HOME/.config/starship.toml"
-    
-    # Create or update the theme section with proper markers
+
     if grep -q "# ===== THEME COLORS" "$starship_config" 2>/dev/null; then
-        # Replace existing theme section
         sed -i "/# ===== THEME COLORS =====/,/# ===== END THEME COLORS =====/c\\
 # ===== THEME COLORS =====\\
 # Auto-generated by switch-theme.sh\\
@@ -843,7 +796,6 @@ style = \"bold $accent\"\\
 \\
 # ===== END THEME COLORS =====" "$starship_config"
     else
-        # Append theme section
         cat >> "$starship_config" <<EOF
 
 # ===== THEME COLORS =====
@@ -866,13 +818,11 @@ EOF
     echo "→ Applied theme to starship"
 }
 
-# Get btop color with smart fallback to standard colors
 get_btop_color() {
     local theme="$1"
     local btop_key="$2"
     local fallback_key="$3"
-    
-    # First check [btop] section for explicit override
+
     local color=$(get_theme_nested "$theme" "btop" "$btop_key")
     
     # If not found, fall back to standard [colors]
@@ -900,7 +850,6 @@ apply_btop() {
     local magenta=$(get_theme_nested "$theme" "colors" "magenta")
     local bright_black=$(get_theme_nested "$theme" "colors" "bright_black")
     
-    # Set sensible defaults
     bg=${bg:-"#1E1E2E"}
     fg=${fg:-"#CDD6F4"}
     alternate=${alternate:-"#313244"}
@@ -913,13 +862,10 @@ apply_btop() {
     magenta=${magenta:-"#F5C2E7"}
     bright_black=${bright_black:-"#45475A"}
     
-    # Create btop config directory and themes subdirectory
     mkdir -p "$HOME/.config/btop/themes"
-    
-    # Remove any existing theme files in the themes directory
+
     rm -f "$HOME/.config/btop/themes/"*.theme
-    
-    # Write theme file with CORRECT btop theme key names
+
     {
         echo "# btop theme: $theme"
         echo "# Auto-generated by switch-theme.sh"
@@ -1249,34 +1195,21 @@ COLORSCHEME_EOF
     echo "→ Applied theme to nvim"
 }
 
-# Generate GTK theme from template
-# 
-# CRITICAL WORKAROUND: GTK Theme Cache Invalidation
-# Problem: GTK applications cache themes by name and won't reload CSS changes
-# even when the CSS files are modified. This prevents live theme switching.
-# Solution: Generate a unique theme name with timestamp (UpTheme-{theme}-{timestamp})
-# each time a theme is applied. This forces GTK to treat it as a completely new
-# theme and reload all CSS from scratch, enabling live theme updates without
-# restarting applications.
-# Trade-off: Old theme directories accumulate, so cleanup_old_themes() removes
-# all but the 2 most recent to prevent disk space issues.
+# GTK caches themes by name and will not reload CSS after a file change.
+# A unique name each apply forces a reload. cleanup_old_themes() keeps two.
 generate_gtk_theme() {
     local theme="$1"
     
-    # Generate unique theme name with timestamp to force cache invalidation
-    # Format: UpTheme-{theme}-{YYYYMMDDHHMMSS}
+    # Unique name each apply so GTK reloads CSS instead of using the cached theme.
     local timestamp=$(date +%Y%m%d%H%M%S)
     local theme_name="UpTheme-${theme}-${timestamp}"
-    
-    # Get template directory
+
     local template_dir="$UP_ROOT/configs/gtk/theme-template"
-    
-    # Create theme directory
+
     local theme_dir="$HOME/.local/share/themes/$theme_name"
     mkdir -p "$theme_dir/gtk-3.0"
     mkdir -p "$theme_dir/gtk-4.0"
-    
-    # Get colors from theme file
+
     local background=$(get_theme_nested "$theme" "colors" "background")
     local foreground=$(get_theme_nested "$theme" "colors" "foreground")
     local accent=$(get_theme_nested "$theme" "colors" "accent")
@@ -1289,7 +1222,6 @@ generate_gtk_theme() {
     local yellow=$(get_theme_nested "$theme" "colors" "yellow")
     local bright_black=$(get_theme_nested "$theme" "colors" "bright_black")
     
-    # Generate GTK3 CSS
     if [ -f "$template_dir/gtk-3.0/gtk.css" ]; then
         sed -e "s/{{THEME_NAME}}/$theme_name/g" \
             -e "s/{{THEME_FILE}}/${theme}.toml/g" \
@@ -1307,7 +1239,6 @@ generate_gtk_theme() {
             "$template_dir/gtk-3.0/gtk.css" > "$theme_dir/gtk-3.0/gtk.css"
     fi
     
-    # Generate GTK4 CSS
     if [ -f "$template_dir/gtk-4.0/gtk.css" ]; then
         sed -e "s/{{THEME_NAME}}/$theme_name/g" \
             -e "s/{{THEME_FILE}}/${theme}.toml/g" \
@@ -1375,23 +1306,13 @@ cleanup_old_themes() {
     done
 }
 
-# Signal running GTK applications to reload their theme
-# 
-# WORKAROUND: GTK apps don't automatically detect theme changes
-# We use multiple signaling methods for maximum compatibility:
-# - SIGUSR1: Standard signal for many GTK apps to reload CSS
-# - gsettings: Triggers proper GTK notification system
-# - xsettingsd: X11 broadcast mechanism for theme changes
-# Note: Some apps (like Thunar) watch the theme directory directly
-# and don't need signals - in fact, signals can kill them, so
-# we explicitly avoid signaling those apps.
+# GTK apps do not notice theme changes on their own. Thunar watches the
+# theme name; signaling it kills the app.
 signal_gtk_apps() {
     if ! have_cmd pkill; then
         return
     fi
     
-    # Send SIGUSR1 to common GTK file managers and apps
-    # SIGUSR1 typically forces GTK apps to reload CSS/theme
     local gtk_apps="nautilus nemo pcmanfm geany mousepad gedit \
                     gnome-calculator gnome-system-monitor \
                     gthumb eog firefox libreoffice"
@@ -1400,23 +1321,13 @@ signal_gtk_apps() {
         pkill -SIGUSR1 -x "$app" 2>/dev/null || true
     done
     
-    # Also try SIGUSR2 for apps that use that signal
-    # pkill -SIGUSR2 -x "thunar" 2>/dev/null || true
-    # NOTE: thunar is watching the theme name; pkill
-    # cannot be used (it kills the app).
+    # Thunar watches the theme name; pkill kills the app.
 }
 
-# Refresh GTK theme for running applications (live reload without restart)
-# Uses multiple mechanisms to force GTK apps to reload:
-# 1. Theme name rotation (forces cache invalidation)
-# 2. gsettings (triggers proper GTK notifications)
-# 3. xsettingsd (X11 broadcast)
-# 4. Direct app signaling
 refresh_gtk_theme() {
     local theme_name="$1"
     local theme_dir="$HOME/.local/share/themes/$theme_name"
-    
-    # Touch CSS files to update modification time
+
     touch "$theme_dir/gtk-3.0/gtk.css" 2>/dev/null || true
     touch "$theme_dir/gtk-4.0/gtk.css" 2>/dev/null || true
     touch "$theme_dir/index.theme" 2>/dev/null || true
@@ -1597,28 +1508,23 @@ EOF
     echo "→ Applied theme to LightDM greeter ($still)"
 }
 
-# Interactive theme selection
 select_theme() {
-    # Check for themes directory
     if [ ! -d "$THEMES_DIR" ]; then
         echo "Error: themes directory not found at $THEMES_DIR"
         exit 1
     fi
 
-    # Get current theme
     current=""
     if [ -f "$STATE_FILE" ]; then
         current=$(cat "$STATE_FILE")
     fi
 
-    # Build theme list for rofi
     shopt -s nullglob
     theme_files=("$THEMES_DIR"/*.toml)
     shopt -u nullglob
     theme_list=""
     for file in "${theme_files[@]}"; do
         theme=$(basename "$file" .toml)
-        # Add checkmark indicator for current theme
         if [ "$theme" = "$current" ]; then
             theme_list="$theme_list✓ $theme\n"
         else
@@ -1627,7 +1533,6 @@ select_theme() {
     done
     theme_list=$(echo "$theme_list" | sort)
 
-    # Check if any themes were found
     if [ -z "$theme_list" ]; then
         echo "Error: No theme files found in $THEMES_DIR"
         exit 1
@@ -1636,18 +1541,14 @@ select_theme() {
     return 1
 
     if [ -z "$selected" ]; then
-        # Return empty and exit code 1 to signal cancellation
-        # Do NOT echo anything - main() will handle the cancellation
         return 1
     fi
 
-    # Remove the indicator prefix (checkmark or spaces) to get just the theme name
     selected=$(echo "$selected" | sed 's/^[* ✓]* *//')
 
     echo "$selected"
 }
 
-# Validate theme exists
 validate_theme() {
     local theme="$1"
     local themes_dir="${THEMES_DIR:-$(get_themes_dir)}"
@@ -1661,25 +1562,20 @@ validate_theme() {
     return 0
 }
 
-# Main
 main() {
     if [ "$INTERACTIVE" = true ]; then
-        # Interactive mode - show rofi picker
         selected=$(select_theme) || {
-            # select_theme returned non-zero (user cancelled)
             echo "Theme selection cancelled. No changes made."
             exit 0
         }
         echo "Applying theme: $selected"
     else
-        # Non-interactive mode - validate and use specified theme
         if ! validate_theme "$TARGET_THEME"; then
             exit 1
         fi
         selected="$TARGET_THEME"
     fi
 
-    # Apply themes to all apps (only writes theme.conf files)
     apply_i3 "$selected"
     apply_polybar "$selected"
     apply_picom "$selected"
@@ -1743,26 +1639,17 @@ fi
 
 update_config_theme "$selected"
 
-# Desktop process refresh (install vs live session):
-#   Install/chroot/migrations/up-update --home → files only or inert reload attempts
-#   Live graphical session → queue refresh via desktop-agent
-#   Fallback → best-effort i3/polybar if present
 use_desktop_queue() {
-    # Explicit files-only
     [ "$NO_RELOAD" = true ] && return 1
-    # Caller forced inline (config-sync, theme-utils, install helpers)
     [ -n "${UP_DESKTOP_INLINE:-}" ] && return 1
-    # Installer / packaging markers
     [ -n "${UP_INSTALL:-}" ] && return 1
     [ -f /run/up-installing ] && return 1
     [ -f /etc/up-installing ] && return 1
     # Applying into another user's HOME — agent belongs to the current session only
     [ -n "${HOME_OVERRIDE:-}" ] && return 1
-    # No graphical session (chroot, TTY, SSH without X)
     if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
         return 1
     fi
-    # Running inside a chroot (install setup.sh)
     if [ -e /proc/1/root ] && [ -e / ]; then
         local root_id proc_id
         root_id=$(stat -c '%d:%i' / 2>/dev/null || true)

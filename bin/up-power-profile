@@ -1,7 +1,5 @@
 #!/bin/bash
-# Power Profile - Switch between power schemes (power-profiles-daemon)
-# Usage: up-power-profile
-#        up-power-profile --performance|--balanced|--power-saver|--get
+# Switch power-profiles-daemon schemes.
 
 set -euo pipefail
 
@@ -19,7 +17,6 @@ notify() {
     if command -v notify-send >/dev/null 2>&1; then
         notify-send -u "$urgency" "$title" "$message" 2>/dev/null || true
     fi
-    # Always mirror to stderr for logs when not a TTY menu
     echo "$title: $message" >&2 || true
 }
 
@@ -27,12 +24,10 @@ have_ppd() {
     command -v powerprofilesctl >/dev/null 2>&1
 }
 
-# List profiles the daemon actually supports (space-separated)
 list_profiles() {
     if ! have_ppd; then
         return 1
     fi
-    # powerprofilesctl list → lines like "  performance:" / "* balanced:"
     powerprofilesctl list 2>/dev/null \
         | sed -n 's/^[* ]* \([a-z0-9-]*\):.*/\1/p; s/^\* \([a-z0-9-]*\):.*/\1/p' \
         | sed 's/^[* ]*//' \
@@ -76,7 +71,6 @@ sudo systemctl enable --now power-profiles-daemon" \
         return 1
     fi
 
-    # Ensure daemon is usable
     if ! powerprofilesctl get >/dev/null 2>&1; then
         notify "Power Profile" \
             "Cannot talk to power-profiles-daemon. Try:
@@ -123,7 +117,6 @@ sudo systemctl start power-profiles-daemon" \
     esac
 }
 
-# --- main ---
 if [ $# -eq 0 ]; then
     show_power_menu
 else
