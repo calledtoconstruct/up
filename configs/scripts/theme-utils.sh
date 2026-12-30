@@ -124,6 +124,31 @@ wallpaper_is_for_theme() {
     return 1
 }
 
+# Sets CURRENT_THEME, CURRENT_BG, and BG_ARRAY for the active theme.
+load_current_theme_backgrounds() {
+    local state_file="$HOME/.config/up-theme"
+    local bg_state_file="$HOME/.config/up-background"
+
+    if [ ! -f "$state_file" ]; then
+        notify-send "Error" "No current theme found. Please switch themes first." -u critical
+        echo "Error: no current theme in $state_file" >&2
+        return 1
+    fi
+
+    CURRENT_THEME=$(tr -d '[:space:]' < "$state_file")
+    CURRENT_BG=""
+    if [ -f "$bg_state_file" ]; then
+        CURRENT_BG=$(cat "$bg_state_file")
+    fi
+
+    mapfile -t BG_ARRAY < <(list_theme_backgrounds "$CURRENT_THEME")
+    if [ ${#BG_ARRAY[@]} -eq 0 ] || [ -z "${BG_ARRAY[0]:-}" ]; then
+        notify-send "No Backgrounds Available" "Theme '${CURRENT_THEME}' has no background images." -u normal
+        echo "Error: no backgrounds for theme ${CURRENT_THEME}" >&2
+        return 1
+    fi
+}
+
 apply_desktop_image() {
     local path="$1"
     if [ ! -f "$path" ]; then

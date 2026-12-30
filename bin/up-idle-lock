@@ -17,21 +17,13 @@ if ! command -v xautolock >/dev/null 2>&1; then
     exit 1
 fi
 
-notify() {
-    local title="$1"
-    local message="$2"
-    local urgency="${3:-normal}"
-
-    notify-send "$title" "$message" -u "$urgency"
-}
-
 is_idle_lock_active() {
     pgrep -f "xautolock" >/dev/null 2>&1
 }
 
 start_idle_lock() {
     if is_idle_lock_active; then
-        notify "Idle Lock" "Already active" "normal"
+        notify-send "Idle Lock" "Already active" -u normal
         return 0
     fi
 
@@ -50,12 +42,12 @@ NoDisplay=false
 X-GNOME-Autostart-enabled=true
 EOF
 
-    notify "Idle Lock" "Enabled - Screen will lock after 5 minutes idle" "normal"
+    notify-send "Idle Lock" "Enabled - Screen will lock after 5 minutes idle" -u normal
 }
 
 stop_idle_lock() {
     if ! is_idle_lock_active; then
-        notify "Idle Lock" "Already disabled" "normal"
+        notify-send "Idle Lock" "Already disabled" -u normal
         return 0
     fi
 
@@ -63,7 +55,7 @@ stop_idle_lock() {
 
     rm -f "$AUTOSTART"
 
-    notify "Idle Lock" "Disabled - Screen will not auto-lock" "normal"
+    notify-send "Idle Lock" "Disabled - Screen will not auto-lock" -u normal
 }
 
 toggle_idle_lock() {

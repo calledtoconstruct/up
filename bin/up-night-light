@@ -6,12 +6,6 @@ STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/up"
 STATE_FILE="$STATE_DIR/night-light"
 TEMP_ON=3500
 
-notify() {
-    local title="$1"
-    local message="$2"
-    notify-send "$title" "$message" -u normal
-}
-
 saved_state() {
     if [ -f "$STATE_FILE" ] && grep -qx 'on' "$STATE_FILE"; then
         printf 'on\n'
@@ -53,14 +47,14 @@ turn_on() {
     redshift -P -O "$TEMP_ON" >/dev/null
     tint --on
     save_state on
-    notify "Night Light" "On"
+    notify-send "Night Light" "On" -u normal
 }
 
 turn_off() {
     redshift -x >/dev/null
     tint --off
     save_state off
-    notify "Night Light" "Off"
+    notify-send "Night Light" "Off" -u normal
 }
 
 restore() {

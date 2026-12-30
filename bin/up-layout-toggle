@@ -18,13 +18,6 @@ if [ ! -f "$I3_CONFIG" ]; then
     exit 1
 fi
 
-notify() {
-    local title="$1"
-    local message="$2"
-    local urgency="${3:-normal}"
-    notify-send "$title" "$message" -u "$urgency"
-}
-
 get_current_layout() {
     local line
     line=$(grep -E '^[[:space:]]*default_orientation[[:space:]]+' "$I3_CONFIG" 2>/dev/null | tail -1 || true)
@@ -63,7 +56,7 @@ set_layout() {
         i3-msg split h >/dev/null
     fi
 
-    notify "Workspace Layout" "New windows split $layout" "normal"
+    notify-send "Workspace Layout" "New windows split $layout" -u normal
 }
 
 toggle_layout() {

@@ -12,9 +12,6 @@ source "$UP_ROOT/configs/scripts/theme-utils.sh"
 # shellcheck source=../configs/scripts/up-dmenu.sh
 source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 
-STATE_FILE="$HOME/.config/up-theme"
-BG_STATE_FILE="$HOME/.config/up-background"
-
 WANT_IMAGE=""
 LIST_ONLY=false
 while [ $# -gt 0 ]; do
@@ -44,24 +41,7 @@ EOF
     esac
 done
 
-if [ ! -f "$STATE_FILE" ]; then
-    notify-send "Error" "No current theme found. Please switch themes first." -u critical
-    echo "Error: no current theme in $STATE_FILE" >&2
-    exit 1
-fi
-
-CURRENT_THEME=$(tr -d '[:space:]' < "$STATE_FILE")
-CURRENT_BG=""
-if [ -f "$BG_STATE_FILE" ]; then
-    CURRENT_BG=$(cat "$BG_STATE_FILE")
-fi
-
-mapfile -t BG_ARRAY < <(list_theme_backgrounds "$CURRENT_THEME")
-if [ ${#BG_ARRAY[@]} -eq 0 ] || [ -z "${BG_ARRAY[0]:-}" ]; then
-    notify-send "No Backgrounds Available" "Theme '${CURRENT_THEME}' has no background images." -u normal
-    echo "Error: no backgrounds for theme ${CURRENT_THEME}" >&2
-    exit 1
-fi
+load_current_theme_backgrounds || exit 1
 
 resolve_image() {
     local want="$1"
