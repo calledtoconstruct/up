@@ -453,8 +453,23 @@ if grep -F 'action == "night-light"' "$hostcc" >/dev/null; then
 else
 	bad "the display panel does not reload after night light"
 fi
-if grep -F 'desk_file("night-light")' "$stamp" >/dev/null \
-	|| { grep -F 'saved_desk_stamp' "$stamp" >/dev/null && grep -F '"night-light"' "$stamp" >/dev/null; }; then
+if python3 - "$stamp" <<'PY'
+import pathlib
+import sys
+
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+if 'desk_file("night-light")' in text:
+    raise SystemExit(0)
+start = text.find("std::string saved_desk_stamp()")
+if start < 0:
+    raise SystemExit(1)
+end = text.find("\n}\n", start)
+body = text[start:end] if end > start else ""
+if '"night-light"' in body and "cached_file_text" in body:
+    raise SystemExit(0)
+raise SystemExit(1)
+PY
+then
 	ok "a night light change refreshes the screens snapshot"
 else
 	bad "the screens snapshot ignores the night light file"
