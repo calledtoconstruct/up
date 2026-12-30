@@ -138,7 +138,8 @@ menu_options() {
                 "󰈷  Fingerprint" \
                 "👤  Add User" \
                 "󰚩  Agent" \
-                "󰯃  Crash capture"
+                "󰯃  Crash capture" \
+                "󰋼  Version"
             ;;
         install)
             printf '%s\n' \
@@ -287,6 +288,14 @@ handle_menu_choice() {
                 *Add*User*)       run_in_terminal "sudo up-add-user"; menu_done ;;
                 *Agent*)          run_command up-default-agent-pick; menu_done ;;
                 *Crash*)          run_in_terminal "up-toggle-crash-capture"; menu_done ;;
+                *Version*)
+                    if [ "${UP_MENU_SYNC:-0}" = 1 ]; then
+                        run_command up-version
+                    else
+                        run_command up-version --notify
+                    fi
+                    menu_done
+                    ;;
             esac
             ;;
         install)
