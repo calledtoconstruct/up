@@ -4,8 +4,13 @@
 set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
+    UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
 # shellcheck source=../configs/scripts/theme-utils.sh
 source "$UP_ROOT/configs/scripts/theme-utils.sh"
+# shellcheck source=../configs/scripts/up-dmenu.sh
+source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 
 STATE_FILE="$HOME/.config/up-theme"
 BG_STATE_FILE="$HOME/.config/up-background"
@@ -26,7 +31,7 @@ while [ $# -gt 0 ]; do
             cat <<'EOF'
 Usage: up-select-desktop-image [--list | --image PATH]
 
-  (no args)   Open the rofi picker
+  (no args)   Open the UpQuick picker
   --list      Print available image paths
   --image P   Apply P (absolute path, basename, or path relative to the theme tree)
 EOF
@@ -107,7 +112,7 @@ for file in "${BG_ARRAY[@]}"; do
     fi
 done
 
-SELECTED=$(echo -e "$BG_LIST" | rofi -dmenu -i -p "Select Desktop Image" -lines 10 -width 400 -kb-cancel Escape || true)
+SELECTED=$(echo -e "$BG_LIST" | up_dmenu "Select Desktop Image" || true)
 if [ -z "$SELECTED" ]; then
     exit 0
 fi

@@ -688,26 +688,42 @@ install_packages_with_fallback() {
             log_error "Essential package installation failed"
             log_install_progress "❌ Essential packages failed: ${failed[*]}"
             
-            # Prompt user for action
-            local response=$(prompt_package_error "essential" "${failed[@]}")
-            
-            case "$response" in
-                retry)
-                    log_install_progress "Retrying failed essential packages..."
-                    for pkg in "${failed[@]}"; do
-                        log_install_progress "  Retrying: $pkg"
-                        run_pacman -S --noconfirm --needed "$pkg" || true
-                    done
-                    ;;
-                continue)
-                    log_warning "Continuing despite essential package failures: ${failed[*]}"
-                    ;;
-                exit)
-                    log_error "User chose to exit. Exiting..."
-                    echo "cancelled" > "${STATE_DIR:-/tmp/up-state}/install_cancelled.txt"
-                    exit 1
-                    ;;
-            esac
+            # Prompt until the packages install, the user continues, or the user exits.
+            while [ ${#failed[@]} -gt 0 ]; do
+                local response
+                response=$(prompt_package_error "essential" "${failed[@]}")
+                case "$response" in
+                    retry)
+                        log_install_progress "Retrying failed essential packages..."
+                        local still_failed=()
+                        local pkg
+                        for pkg in "${failed[@]}"; do
+                            log_install_progress "  Retrying: $pkg"
+                            if ! run_pacman -S --noconfirm --needed "$pkg"; then
+                                still_failed+=("$pkg")
+                            fi
+                        done
+                        failed=("${still_failed[@]}")
+                        if [ ${#failed[@]} -gt 0 ] && [ "${UP_UNATTENDED:-}" = "1" ]; then
+                            echo "Essential packages still missing: ${failed[*]}" > "${STATE_DIR:-/tmp/up-state}/install_failed.txt"
+                            exit 1
+                        fi
+                        ;;
+                    continue)
+                        log_warning "Continuing despite essential package failures: ${failed[*]}"
+                        break
+                        ;;
+                    exit)
+                        log_error "User chose to exit. Exiting..."
+                        echo "cancelled" > "${STATE_DIR:-/tmp/up-state}/install_cancelled.txt"
+                        exit 1
+                        ;;
+                    *)
+                        echo "Essential packages still missing: ${failed[*]}" > "${STATE_DIR:-/tmp/up-state}/install_failed.txt"
+                        exit 1
+                        ;;
+                esac
+            done
         fi
     fi
     

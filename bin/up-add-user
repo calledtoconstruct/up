@@ -323,3 +323,8 @@ EOF
 
 # Run main function
 main "$@"
+
+if [ -t 0 ]; then
+    echo
+    read -r -p "Press Enter to close..." _
+fi

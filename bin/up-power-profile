@@ -6,6 +6,11 @@
 set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
+    UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+# shellcheck source=../configs/scripts/up-dmenu.sh
+source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 
 notify() {
     local title="$1"
@@ -103,15 +108,8 @@ sudo systemctl start power-profiles-daemon" \
         return 1
     fi
 
-    if ! command -v rofi >/dev/null 2>&1; then
-        notify "Power Profile" "rofi is required for the picker" "critical"
-        return 1
-    fi
-
     local choice=""
-    # rofi returns non-zero on Escape — do not trip set -e
-    choice=$(printf '%b' "$options" | rofi -dmenu -i -p "Power Profile (now: $current)" \
-        -lines 3 -width 360 -kb-cancel Escape) || true
+    choice=$(printf '%b' "$options" | up_dmenu "Power Profile (now: $current)") || true
 
     if [ -z "$choice" ]; then
         return 0
@@ -139,7 +137,7 @@ else
             cat <<EOF
 Usage: up-power-profile [OPTION]
 
-  (no args)                 Interactive rofi picker
+  (no args)                 Interactive UpQuick picker
   --performance, --perf     Performance mode
   --balanced, --balance     Balanced mode
   --power-saver, --save     Power saver mode

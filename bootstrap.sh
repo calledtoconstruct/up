@@ -261,6 +261,8 @@ update_phase 5 "Pacstrapping Base"
 update_progress 7 "$PROGRESS_TOTAL" "Installing base system..."
 
 # Pacstrap with error handling and retry
+PACSTRAP_TRIES=3
+pacstrap_attempt=0
 while true; do
     # shellcheck disable=SC2086
     if run_pacstrap_with_progress -K /mnt $BOOTSTRAP_PACKAGES; then
@@ -270,6 +272,17 @@ while true; do
     
     # Pacstrap failed - notify input watcher and wait for a fresh response
     log_error "Pacstrap failed - possibly due to network issues"
+    if [ "${UP_UNATTENDED:-}" = "1" ]; then
+        pacstrap_attempt=$((pacstrap_attempt + 1))
+        if [ "$pacstrap_attempt" -ge "$PACSTRAP_TRIES" ]; then
+            echo "Pacstrap failed after ${PACSTRAP_TRIES} tries. See /var/log/up/install.log" > "$STATE_DIR/install_failed.txt"
+            cleanup_partitions "$DISK"
+            exit 1
+        fi
+        log_info "Unattended pacstrap retry ${pacstrap_attempt}/${PACSTRAP_TRIES}"
+        sleep 2
+        continue
+    fi
     clear_answer "pacstrap_retry"
     state_set "pacstrap_failed.txt" "Pacstrap failed - possibly due to network issues. Check your connection and try again."
     
@@ -341,6 +354,7 @@ echo "BOOTSTRAP_PACKAGE_COUNT=$BOOTSTRAP_PACKAGE_COUNT" > /mnt/root/up/.bootstra
 # Verify setup.sh exists and is executable
 if [ ! -f "/mnt/root/up/setup.sh" ]; then
     log_error "setup.sh not found in chroot!"
+    echo "setup.sh not found in chroot. See /var/log/up/install.log" > "$STATE_DIR/install_failed.txt"
     exit 1
 fi
 if [ ! -x "/mnt/root/up/setup.sh" ]; then
@@ -352,7 +366,11 @@ log_info "Handing off to setup.sh..."
 sleep 1
 
 # Run setup.sh in chroot with UP_ROOT environment variable
-UP_ROOT=/root/up arch-chroot /mnt /root/up/setup.sh
+if ! UP_ROOT=/root/up arch-chroot /mnt /root/up/setup.sh; then
+    log_error "setup.sh failed in chroot"
+    echo "setup.sh failed. See /var/log/up/install.log" > "$STATE_DIR/install_failed.txt"
+    exit 1
+fi
 
 # Signal completion and cleanup bind mounts
 echo "complete" > "$STATE_DIR/install_complete.txt"

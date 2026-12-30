@@ -6,6 +6,11 @@
 set -euo pipefail
 
 echo "Up Linux Installer"
+if ! ip route show default 2>/dev/null | grep -q .; then
+	echo "No network yet. Plug in a cable, or connect WiFi with:"
+	echo "  iwctl station wlan0 connect YOUR_NETWORK"
+	exit 1
+fi
 # The Arch ISO already has tmux. Installing it first needs the keyring, and
 # that wait is what kept the guide off the screen.
 if command -v tmux >/dev/null 2>&1; then
@@ -110,8 +115,8 @@ calculate_total_steps() {
     
     # Total
     local total=$((base_steps + essential_batches + system_batches + shell_batches + cosmetic_batches + application_batches + aur_batches + config_steps))
-    
-    echo "$total"
+    # setup.sh writes progress through step 27. Keep one shared budget.
+    echo 27
 }
 
 # Create state directory
@@ -253,6 +258,9 @@ while true; do
         break
     elif [ -f "$STATE_DIR/install_cancelled.txt" ]; then
         echo "Installation was cancelled."
+        break
+    elif [ -f "$STATE_DIR/install_failed.txt" ]; then
+        echo "Installation failed. See /var/log/up/install.log"
         break
     fi
     sleep 2

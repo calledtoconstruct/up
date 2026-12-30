@@ -263,7 +263,7 @@ handle_menu_choice() {
                     if [ -x "$store" ]; then
                         run_command "$store"
                     else
-                        run_in_terminal 'echo "The plugin store is not installed yet. On an Up machine, clone https://github.com/calledtoconstruct/up-plugins and run ./install.sh"'
+                        run_in_terminal 'echo "The plugin store is not installed on this system."'
                     fi
                     menu_done
                     ;;
@@ -272,7 +272,7 @@ handle_menu_choice() {
                     if [ -x "$tool" ]; then
                         run_command "$tool"
                     else
-                        run_in_terminal 'echo "Bar order is not installed yet. On an Up machine, clone https://github.com/calledtoconstruct/up-plugins and run ./install.sh"'
+                        run_in_terminal 'echo "Bar order is not installed on this system."'
                     fi
                     menu_done
                     ;;
@@ -284,7 +284,7 @@ handle_menu_choice() {
                 *Login*)          run_command lightdm-gtk-greeter-settings; menu_done ;;
                 *Snapshots*)      run_command timeshift-gtk; menu_done ;;
                 *Fingerprint*)    run_in_terminal "up-fingerprint"; menu_done ;;
-                *Add*User*)       run_command alacritty -e sudo up-add-user; menu_done ;;
+                *Add*User*)       run_in_terminal "sudo up-add-user"; menu_done ;;
                 *Agent*)          run_command up-default-agent-pick; menu_done ;;
                 *Crash*)          run_in_terminal "up-toggle-crash-capture"; menu_done ;;
             esac
@@ -296,11 +296,7 @@ handle_menu_choice() {
                     menu_done
                     ;;
                 *AUR*)
-                    if command -v yay >/dev/null 2>&1; then
-                        run_in_terminal "up-pkg-aur-install"
-                    else
-                        run_in_terminal 'echo "yay is not installed, so AUR install is unavailable."'
-                    fi
+                    run_in_terminal "up-pkg-aur-install"
                     menu_done
                     ;;
                 *Tools*)
@@ -329,14 +325,36 @@ handle_menu_choice() {
                     if [ -x "${HOME}/.local/bin/up-lock" ]; then
                         run_command "${HOME}/.local/bin/up-lock" now
                     else
+                        notify-send "Lock" "Type your password and press Enter." 2>/dev/null || true
                         run_command i3lock -c 000000
                     fi
                     menu_done
                     ;;
-                *Logout*)   run_command i3-msg exit; menu_done ;;
+                *Logout*)
+                    if [ "${UP_MENU_SYNC:-0}" = 1 ]; then
+                        run_command up-session-action logout --yes
+                    else
+                        run_command up-session-action logout
+                    fi
+                    menu_done
+                    ;;
                 *Suspend*)  run_command systemctl suspend --no-ask-password || run_command sudo -n systemctl suspend; menu_done ;;
-                *Restart*)  run_command systemctl reboot --no-ask-password || run_command sudo -n systemctl reboot; menu_done ;;
-                *Shutdown*) run_command systemctl poweroff --no-ask-password || run_command sudo -n systemctl poweroff; menu_done ;;
+                *Restart*)
+                    if [ "${UP_MENU_SYNC:-0}" = 1 ]; then
+                        run_command up-session-action reboot --yes
+                    else
+                        run_command up-session-action reboot
+                    fi
+                    menu_done
+                    ;;
+                *Shutdown*)
+                    if [ "${UP_MENU_SYNC:-0}" = 1 ]; then
+                        run_command up-session-action poweroff --yes
+                    else
+                        run_command up-session-action poweroff
+                    fi
+                    menu_done
+                    ;;
             esac
             ;;
         *)

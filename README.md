@@ -48,6 +48,11 @@ sudo up-update
 ## Quick Start
 
 ### For Users
+
+Boot the **Up ISO**. It waits for the network, then starts the guided installer (`iso-live.sh` runs `./install.sh`). For a named-disk fast path on that ISO, run `install-iso.sh /dev/DISK`.
+
+From an official Arch ISO:
+
 ```bash
 # Boot Arch ISO, then run:
 pacman -Sy --needed --noconfirm git

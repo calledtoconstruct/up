@@ -14,9 +14,21 @@ fi
 # Wait briefly for dunst / desktop to settle (flag already checked above)
 sleep 0.4
 
+install_report_has_failures() {
+    local report="$1"
+    [ -f "$report" ] || return 1
+    awk '
+        /^FAILED_[A-Z_]+=\(/ { in_array = 1 }
+        in_array && /"[^"]+"/ { found = 1 }
+        in_array && /^\)/ { in_array = 0 }
+        /^FAILED:/ { found = 1 }
+        END { exit found ? 0 : 1 }
+    ' "$report"
+}
+
 # Surface install report failures if present
 if [ -f /var/log/up/install-report.txt ]; then
-    if grep -qE 'FAILED_|failed' /var/log/up/install-report.txt 2>/dev/null; then
+    if install_report_has_failures /var/log/up/install-report.txt; then
         notify-send -u normal -t 15000 \
             "Install completed with warnings" \
             "See /var/log/up/install-report.txt for packages/services that need attention." 2>/dev/null || true

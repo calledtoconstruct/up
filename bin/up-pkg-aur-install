@@ -6,9 +6,12 @@ set -euo pipefail
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
 if ! command -v yay >/dev/null 2>&1; then
-    echo "yay is not installed. AUR install is unavailable." >&2
-    echo "Install yay, then retry: Install > AUR" >&2
-    exit 1
+    echo "yay is not installed. Installing yay..."
+    if ! sudo bash -c "source \"$UP_ROOT/configs/scripts/install-yay.sh\"; install_yay" \
+        || ! command -v yay >/dev/null 2>&1; then
+        echo "yay is not installed. AUR install is unavailable." >&2
+        exit 1
+    fi
 fi
 
 if [ $# -gt 0 ]; then
@@ -29,8 +32,8 @@ pick_packages() {
             --bind 'alt-p:toggle-preview'
         return
     fi
-    if [ -n "${DISPLAY:-}" ] && command -v rofi >/dev/null 2>&1; then
-        rofi -dmenu -i -p "AUR package name(s)" -kb-cancel Escape
+    if [ -n "${DISPLAY:-}" ]; then
+        yay -Slqa | "$UP_ROOT/bin/up-dmenu" "AUR package name(s)"
         return
     fi
     read -r -p "AUR package name(s): " names

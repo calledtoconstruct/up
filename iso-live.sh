@@ -17,7 +17,9 @@ for _ in $(seq 1 30); do
 	sleep 1
 done
 if ! ip route show default 2>/dev/null | grep -q .; then
-	echo "No network yet. Plug in a cable. The installer downloads Up."
+	echo "No network yet. Plug in a cable, or connect WiFi with:"
+	echo "  iwctl station wlan0 connect YOUR_NETWORK"
+	echo "The installer downloads packages after the network is up."
 	while ! ip route show default 2>/dev/null | grep -q .; do
 		sleep 2
 	done

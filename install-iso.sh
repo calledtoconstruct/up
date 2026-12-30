@@ -5,7 +5,7 @@ set -euo pipefail
 
 usage() {
 	cat <<'EOF'
-Usage: install-iso.sh /dev/DISK [--user NAME] [--hostname NAME] [--password PASS] [--yes]
+Usage: install-iso.sh /dev/DISK [--user NAME] [--hostname NAME] [--password PASS] [--timezone ZONE] [--ssh] [--yes]
 
 Boots from the Up Linux ISO, then erases DISK and installs Up.
 Without --yes it asks you to type the disk path again.
@@ -21,12 +21,16 @@ DISK=""
 USER_NAME="up"
 HOST_NAME="up"
 PASS=""
+TIMEZONE="UTC"
+SSH_SETUP="no"
 YES=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--user) USER_NAME="${2:-}"; shift 2 ;;
 		--hostname) HOST_NAME="${2:-}"; shift 2 ;;
 		--password) PASS="${2:-}"; shift 2 ;;
+		--timezone) TIMEZONE="${2:-}"; shift 2 ;;
+		--ssh) SSH_SETUP="yes"; shift ;;
 		--yes) YES=1; shift ;;
 		-h|--help) usage; exit 0 ;;
 		/dev/*) DISK="$1"; shift ;;
@@ -75,6 +79,21 @@ if [ -z "$PASS" ] || printf '%s' "$PASS" | grep -q '[[:space:]]'; then
 	echo "The password must not be empty or contain spaces." >&2
 	exit 1
 fi
+if [ "${#PASS}" -lt 8 ]; then
+	echo "The password must be at least 8 characters." >&2
+	exit 1
+fi
+if [ "$YES" != 1 ] && [ "$TIMEZONE" = "UTC" ]; then
+	printf 'Timezone [UTC]: '
+	read -r tz_answer
+	if [ -n "$tz_answer" ]; then
+		TIMEZONE="$tz_answer"
+	fi
+fi
+if [ ! -f "/usr/share/zoneinfo/$TIMEZONE" ]; then
+	echo "Unknown timezone: $TIMEZONE" >&2
+	exit 1
+fi
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 ANSWERS="$(mktemp)"
@@ -85,12 +104,14 @@ boot_mode=uefi
 partition_table_type=gpt
 partition_choice=1
 hostname=$HOST_NAME
-timezone=UTC
+timezone=$TIMEZONE
 username=$USER_NAME
 fullname=$USER_NAME
 password=$PASS
 nvidia_drivers=no
-ssh_setup=yes
+ssh_setup=$SSH_SETUP
+keymap=us
+locale=en_US.UTF-8
 ssh_key_type=ed25519
 EOF
 export UP_ROOT="$ROOT"

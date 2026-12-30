@@ -44,9 +44,30 @@ else
 fi
 
 update_progress 13 "$PROGRESS_TOTAL" "Configuring locale..."
-echo "en_US.UTF-8 UTF-8" >>/etc/locale.gen
+LOCALE=$(read_input "locale" "en_US.UTF-8")
+KEYMAP=$(read_input "keymap" "us")
+# Console keymap names are not always X layout names.
+XKB_LAYOUT="$KEYMAP"
+case "$KEYMAP" in
+    uk) XKB_LAYOUT="gb" ;;
+    *)
+        case "$KEYMAP" in
+            *-*) XKB_LAYOUT="${KEYMAP%%-*}" ;;
+        esac
+        ;;
+esac
+echo "${LOCALE} UTF-8" >>/etc/locale.gen
 run_and_log locale-gen || true
-echo "LANG=en_US.UTF-8" >/etc/locale.conf
+echo "LANG=${LOCALE}" >/etc/locale.conf
+echo "KEYMAP=${KEYMAP}" >/etc/vconsole.conf
+mkdir -p /etc/X11/xorg.conf.d
+cat > /etc/X11/xorg.conf.d/00-keyboard.conf <<EOF
+Section "InputClass"
+        Identifier "system-keyboard"
+        MatchIsKeyboard "on"
+        Option "XkbLayout" "${XKB_LAYOUT}"
+EndSection
+EOF
 
 mkdir -p /var/log
 chmod 755 /var/log
@@ -258,6 +279,10 @@ if setup_up_pkgs_repo; then
   install_system_packages "$UP_PACKAGES"
 else
   log_warning "up-pkgs repository unavailable — xautolock, localsend, cliamp, and upquick were not installed"
+fi
+if ! pacman -Q upquick >/dev/null 2>&1; then
+  log_error "upquick is required for the desktop shell"
+  exit 1
 fi
 
 update_progress 25 "$PROGRESS_TOTAL" "Finalizing installation..."

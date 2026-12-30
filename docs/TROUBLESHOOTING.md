@@ -188,7 +188,9 @@ If picom still thrashing after update, check for a stuck lock and remove it:
 rm -rf ~/.config/up/.config-sync.lock.d
 ```
 
-### Rofi: “Failed to load theme” / error loading theme file
+### Older rofi theme files
+
+The live menus are UpQuick. This section is only for a machine that still has leftover rofi config from an older install.
 
 **Cause:** Older Up configs used:
 

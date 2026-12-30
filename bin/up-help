@@ -7,6 +7,11 @@ set -euo pipefail
 
 # Get UP_ROOT
 UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
+    UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+# shellcheck source=../configs/scripts/up-dmenu.sh
+source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 
 # Source keybinding utilities if available
 if [ -f "$UP_ROOT/configs/scripts/keybinding-utils.sh" ]; then
@@ -21,22 +26,22 @@ HELP_TOPICS["themes"]="
 
 Switch Themes:
   - Use Super+Shift+G to open theme switcher
-  - Select from 36+ themes
+  - Select from 24 themes, 12 families, light and dark
   - Themes apply to all applications automatically
 
 Theme Components:
   - i3 window manager colors
   - Polybar colors and style
   - Alacritty terminal colors
-  - Rofi launcher theme
+  - UpQuick bar and menu theme
   - Picom compositor effects
   - GTK application themes
   - Neovim colorscheme
   - Starship prompt colors
 
 Custom Themes:
-  - Theme files are in ~/.config/up/themes/
-  - Edit TOML files to customize colors
+  - Vendor theme files are in /usr/local/share/up/configs/themes/
+  - The active theme is stored in ~/.config/up/config
   - Run 'up-switch-theme' to apply changes
 
 Live Reload:
@@ -106,7 +111,7 @@ Common Issues:
 Theme not applying:
   - Run 'up-switch-theme' to reapply
   - Check if config watcher is running
-  - Restart i3 with Super+Shift+R
+  - Restart i3 with Super+Ctrl+R
 
 WiFi not connecting:
   - Use Super+Control+W for WiFi controls
@@ -121,7 +126,7 @@ Audio not working:
 Display scaling issues:
   - Use Super+Control+D to adjust scale
   - Check monitor settings
-  - Restart i3 with Super+Shift+R
+  - Restart i3 with Super+Ctrl+R
 
 Terminal not starting:
   - Check if Alacritty is installed
@@ -183,26 +188,27 @@ show_help() {
     fi
 }
 
-# Interactive mode using rofi
+show_help_page() {
+    local topic="${1:-}"
+    if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
+        exec alacritty --class up-help -e "$0" "$topic"
+    fi
+    if [ -t 1 ] && command -v less >/dev/null 2>&1; then
+        show_help "$topic" | less -R
+    else
+        show_help "$topic"
+    fi
+}
+
+# Interactive mode using the shared UpQuick picker
 show_help_interactive() {
     local topics=("keybindings" "themes" "packages" "config" "troubleshooting")
     local topic
-    
-    topic=$(printf '%s\n' "${topics[@]}" | rofi -dmenu -p "Help topic:" -i)
-    
+
+    topic=$(printf '%s\n' "${topics[@]}" | up_dmenu "Help topic:")
+
     if [ -n "$topic" ]; then
-        if [ "$topic" = "keybindings" ]; then
-            # Use the keybinding-utils rofi display
-            if declare -f show_rofi_keybindings >/dev/null 2>&1; then
-                show_rofi_keybindings
-            else
-                # Fallback to plain text in rofi
-                generate_help_text "plain" | rofi -dmenu -p "Keybindings" -i -width 80 -lines 25 -markup-rows
-            fi
-        else
-            # Show topic in a rofi window
-            echo "${HELP_TOPICS[$topic]}" | rofi -dmenu -p "Help: $topic" -i -width 80 -lines 25 -markup-rows
-        fi
+        show_help_page "$topic"
     fi
 }
 
@@ -215,5 +221,5 @@ if [ $# -eq 0 ]; then
         show_help
     fi
 else
-    show_help "$@"
+    show_help_page "$@"
 fi

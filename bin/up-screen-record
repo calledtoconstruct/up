@@ -4,6 +4,13 @@
 
 set -euo pipefail
 
+export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
+    UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+# shellcheck source=../configs/scripts/up-dmenu.sh
+source "$UP_ROOT/configs/scripts/up-dmenu.sh"
+
 # Configuration
 OUTPUT_DIR="$HOME/Videos/Screen Recordings"
 PID_FILE="/tmp/up-screen-record.pid"
@@ -31,18 +38,45 @@ stop_recording() {
     fi
 }
 
-# Get screen dimensions
-get_screen_size() {
-    # Use xrandr to get primary screen dimensions
-    xrandr | grep -oP '\d+x\d+\+\d+\+\d+' | head -1 | cut -d'+' -f1
+# Get the primary screen geometry, including its offset.
+get_screen_geometry() {
+    xrandr --query | awk '
+        $2 != "connected" { next }
+        {
+            geom = ""
+            primary = 0
+            for (i = 3; i <= NF; i++) {
+                if ($i == "primary") primary = 1
+                if ($i ~ /^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/) geom = $i
+            }
+            if (geom == "") next
+            if (primary) {
+                print geom
+                found = 1
+                exit
+            }
+            if (fallback == "") fallback = geom
+        }
+        END {
+            if (!found && fallback != "") print fallback
+        }
+    '
 }
 
 # Start recording
 start_recording() {
     local audio_option="${1:-none}"
-    local screen_size=$(get_screen_size)
+    local screen_geometry screen_size screen_origin
+    if is_recording; then
+        notify-send "Screen Recording" "Recording already in progress" -u normal
+        return 1
+    fi
+    screen_geometry=$(get_screen_geometry)
+    screen_size=${screen_geometry%%+*}
+    screen_origin=${screen_geometry#*+}
+    screen_origin=${screen_origin/+/,}
 
-    if [ -z "$screen_size" ]; then
+    if [ -z "$screen_size" ] || [ "$screen_size" = "$screen_geometry" ]; then
         notify-send "Screen Recording" "Could not detect screen size" -u critical
         exit 1
     fi
@@ -52,7 +86,7 @@ start_recording() {
     local output_file="$OUTPUT_DIR/screen_recording_$timestamp.mp4"
 
     # Build ffmpeg command
-    local ffmpeg_cmd="ffmpeg -f x11grab -video_size $screen_size -i :0.0"
+    local ffmpeg_cmd="ffmpeg -f x11grab -video_size $screen_size -i :0.0+${screen_origin}"
 
     case "$audio_option" in
         "system")
@@ -98,7 +132,7 @@ start_recording() {
 show_options_menu() {
     local options="📹  Start Recording (no audio)\n🎵  Start Recording (system audio)\n🎤  Start Recording (microphone)\n🎼  Start Recording (system + mic)\n⏹️  Stop Recording"
 
-    local choice=$(echo -e "$options" | rofi -dmenu -i -p "Screen Recording" -lines 5 -width 300 -kb-cancel Escape)
+    local choice=$(echo -e "$options" | up_dmenu "Screen Recording")
 
     case "$choice" in
         *no*audio*) start_recording "none" ;;
@@ -112,19 +146,14 @@ show_options_menu() {
 
 # Main logic
 if [ $# -eq 0 ]; then
-    # No arguments - show menu if not recording, or stop if recording
-    if is_recording; then
-        stop_recording
-    else
-        show_options_menu
-    fi
+    show_options_menu
 else
     case "$1" in
         --stop)
             stop_recording
             ;;
         --start)
-            local audio="${2:-none}"
+            audio="${2:-none}"
             if is_recording; then
                 notify-send "Screen Recording" "Recording already in progress" -u normal
                 exit 1

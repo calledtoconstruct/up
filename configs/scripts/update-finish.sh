@@ -183,7 +183,12 @@ update_finish() {
 
 	choice=""
 	if [ "${AUTO_YES:-false}" = true ] || [ "${UP_FINISH_YES:-}" = 1 ]; then
-		choice="$recommended"
+		if [ "$reboot" -eq 1 ] && [ "${AUTO_REBOOT:-false}" != true ] && [ "${UP_FINISH_REBOOT_YES:-}" != 1 ]; then
+			choice=3
+			echo "A reboot is needed. Re-run with --reboot, or reboot when you are ready."
+		else
+			choice="$recommended"
+		fi
 	elif [ -t 0 ] || [ ! -t 0 ]; then
 		read -r -p "Choice [$recommended]: " choice || true
 	fi

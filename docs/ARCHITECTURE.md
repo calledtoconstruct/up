@@ -119,7 +119,7 @@ Never symlink live configs into the vendor git tree. Layers:
 | Layer | Path | Who writes | On `up-update` |
 |-------|------|------------|----------------|
 | Vendor | `/usr/local/share/up` | git only | `fetch` + `reset --hard` + `clean` (local dirt discarded) |
-| Stock copies | `~/.config/i3/config`, polybar, picom, rofi, … and `/etc/lightdm/*` | Up / theme apply | Backup if different, then overwrite from vendor; theme re-applied |
+| Stock copies | `~/.config/i3/config`, polybar, picom, dunst, … and `/etc/lightdm/*` | Up / theme apply | Backup if different, then overwrite from vendor; theme re-applied |
 | User intent | `~/.config/up/config`, `overrides/`, `keybindings-overrides.toml` | User and menus | **Never overwritten** |
 
 Hand-edits to stock copies are not sacred: they are saved as `*.backup-update-YYYYMMDD` (and under `/var/lib/up/backups/pre-update-*`) then replaced so new product files land. Persistent tweaks belong in the user-intent layer.
@@ -195,7 +195,7 @@ accent = "#89B4FA"
 - **i3**: Window colors, bar configuration
 - **Polybar**: Colors, fonts, layout
 - **Alacritty**: Terminal colors, cursor
-- **Rofi**: Launcher theme, colors
+- **UpQuick**: Bar and menu theme in `~/.config/upquick/theme.json`
 - **GTK**: Generated CSS with timestamp rotation for live reload
 - **Neovim**: Dynamic colorscheme generation
 - **Starship**: Prompt colors
@@ -403,7 +403,7 @@ Multiple processes communicate via filesystem:
 
 **System menu (`up-system-menu` / Super+Space):**
 - Verb-first top level: Apps, Learn, Capture, Style, Setup, Install, Update, Session, System
-- Implementation: `configs/scripts/system-menu.sh` + `rofi-menu.sh` + `menu-addons.sh`
+- Implementation: `upquick --menu`. `configs/scripts/system-menu.sh` handles `--invoke`. Leftover list pickers use `upquick --pick`.
 - Install offers official packages (`up-pkg-install`), AUR (`up-pkg-aur-install`), extra tools, and remove
 - Stack-based Back / Escape; actions close the tree
 
@@ -413,4 +413,4 @@ Optional fragments may exist at `/usr/local/share/up-addons/*/menu.sh`. The OS s
 
 End-user skills ship in `default/agents/skills/` (`up`, `diagnose-crash`) and are symlinked into `~/.agents/skills` and the usual harness skill dirs on install and `up-update`. The default agent name lives in `~/.config/up/config` as `agent = "…"`. `up-agent`, `up-agent-prompt`, and `up-agent-crash` launch it. A user unit `up-crash-watch` toasts coredumps when an agent is set. Contributor instructions for this git tree are in `AGENTS.md`, not in the end-user skill.
 
-**Rofi/drun (Super+Alt+Space):** desktop files under `~/.local/share/applications` and `/usr/local/share/applications`.
+**Apps menu (Super+Alt+Space):** `upquick --menu apps`, listing desktop files under `~/.local/share/applications` and `/usr/local/share/applications`.

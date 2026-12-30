@@ -65,29 +65,44 @@ fuzzy_match_timezone() {
 # Display available disks in formatted table
 show_disks() {
     echo -e "${CYAN}Available Disks:${NC}"
-    printf "${YELLOW}%-12s %-8s %-10s %-20s${NC}\n" "DEVICE" "TYPE" "SIZE" "MODEL"
+    printf "${YELLOW}%-12s %-8s %-10s %-12s %-20s${NC}\n" "DEVICE" "TYPE" "SIZE" "MEDIA" "MODEL"
     
     local recommended_disk="" max_size=0
+    local fallback_disk="" fallback_size=0
     
     while IFS= read -r line; do
         local name=$(echo "$line" | awk '{print $1}')
         local size=$(echo "$line" | awk '{print $2}')
-        local model=$(echo "$line" | awk '{$1=$2=""; print $0}' | xargs)
-        local rota=$(echo "$line" | awk '{print $NF}')
+        local rota=$(echo "$line" | awk '{print $(NF-1)}')
+        local removable=$(echo "$line" | awk '{print $NF}')
+        local model=$(echo "$line" | awk '{$1=$2=$(NF-1)=$NF=""; print $0}' | xargs)
         local type="HDD"
         [ "$rota" = "0" ] && type="SSD"
+        local media="internal"
+        [ "$removable" = "1" ] && media="removable"
         
         local size_bytes=$(blockdev --getsize64 "/dev/$name" 2>/dev/null || echo 0)
-        [ "$size_bytes" -gt "$max_size" ] && max_size="$size_bytes" && recommended_disk="/dev/$name"
+        if [ "$size_bytes" -gt "$fallback_size" ]; then
+            fallback_size="$size_bytes"
+            fallback_disk="/dev/$name"
+        fi
+        if [ "$removable" != "1" ] && [ "$size_bytes" -gt "$max_size" ]; then
+            max_size="$size_bytes"
+            recommended_disk="/dev/$name"
+        fi
         
         local color="$NC"
         [ "$type" = "SSD" ] && color="$GREEN"
         [ "$type" = "HDD" ] && color="$YELLOW"
         
-        printf "${color}%-12s %-8s %-10s %-20s${NC}\n" "/dev/$name" "$type" "$size" "$model"
-    done < <(lsblk -d -o NAME,SIZE,MODEL,ROTA 2>/dev/null | awk 'NR>1')
+        printf "${color}%-12s %-8s %-10s %-12s %-20s${NC}\n" "/dev/$name" "$type" "$size" "$media" "$model"
+    done < <(lsblk -d -o NAME,SIZE,MODEL,ROTA,RM 2>/dev/null | awk 'NR>1')
+
+    if [ -z "$recommended_disk" ]; then
+        recommended_disk="$fallback_disk"
+    fi
     
-    echo -e "${GREEN}★ Recommended: $recommended_disk (largest)${NC}"
+    echo -e "${GREEN}★ Recommended: $recommended_disk (largest internal disk)${NC}"
 }
 
 # Show partition preview with visual layout
@@ -266,47 +281,51 @@ select_timezone() {
                 echo "$selected_tz"
                 return
             else
-                echo -e "${RED}Invalid selection. Using UTC.${NC}" >&2
-                echo "UTC"
-                return
+                echo -e "${RED}Invalid selection. Please try again.${NC}" >&2
+                continue
             fi
         else
-            echo -e "${RED}Invalid selection. Using UTC.${NC}" >&2
-            echo "UTC"
-            return
+            echo -e "${RED}Invalid selection. Please try again.${NC}" >&2
+            continue
         fi
     done
 }
 
 # Handle Ctrl+C interruption
 handle_interrupt() {
+    local choice
     echo ""
     echo -e "${RED}⚠️  Installation interrupted!${NC}"
     echo ""
-    echo -e "${YELLOW}What would you like to do?${NC}"
-    echo -e "${YELLOW}  continue - Resume installation${NC}"
-    echo -e "${YELLOW}  cancel   - Cancel and cleanup (unmount drives, etc.)${NC}"
-    echo -n "> "
-    read -r choice
-    
-    case "$choice" in
-        [Cc][Oo][Nn][Tt][Ii][Nn][Uu][Ee]|[Cc])
-            echo -e "${GREEN}Resuming installation...${NC}"
-            return
-            ;;
-        [Cc][Aa][Nn][Cc][Ee][Ll]|*)
-            echo -e "${RED}Cancelling installation and cleaning up...${NC}"
-            echo "cancelled" > "$STATE_DIR/install_cancelled.txt"
-            
-            # Simplified cleanup using recursive unmount
-            umount --recursive /mnt 2>/dev/null || true
-            swapoff -a 2>/dev/null || true
-            partprobe "$DISK" 2>/dev/null || true
-            
-            echo -e "${GREEN}Cleanup complete.${NC}"
-            exit 1
-            ;;
-    esac
+    while true; do
+        echo -e "${YELLOW}What would you like to do?${NC}"
+        echo -e "${YELLOW}  continue - Resume installation${NC}"
+        echo -e "${YELLOW}  cancel   - Cancel and cleanup (unmount drives, etc.)${NC}"
+        echo -n "> "
+        read -r choice
+
+        case "$choice" in
+            [Cc][Oo][Nn][Tt][Ii][Nn][Uu][Ee]|[Cc])
+                echo -e "${GREEN}Resuming installation...${NC}"
+                return
+                ;;
+            [Cc][Aa][Nn][Cc][Ee][Ll])
+                echo -e "${RED}Cancelling installation and cleaning up...${NC}"
+                echo "cancelled" > "$STATE_DIR/install_cancelled.txt"
+
+                # Simplified cleanup using recursive unmount
+                umount --recursive /mnt 2>/dev/null || true
+                swapoff -a 2>/dev/null || true
+                partprobe "$DISK" 2>/dev/null || true
+
+                echo -e "${GREEN}Cleanup complete.${NC}"
+                exit 1
+                ;;
+            *)
+                echo -e "${RED}Please enter continue or cancel.${NC}"
+                ;;
+        esac
+    done
 }
 
 # Set up interrupt handler
@@ -320,7 +339,10 @@ trap 'handle_interrupt' SIGINT SIGTERM
 collect_disk_and_partition() {
     # Get available disks to temp file
     lsblk -d -o NAME 2>/dev/null | awk 'NR>1 {print $1}' > /tmp/up-available-disks.tmp
-    lsblk -d -o NAME,SIZE -b 2>/dev/null | awk 'NR>1 {print $1, $2}' | sort -k2 -nr | head -1 | awk '{print "/dev/"$1}' > /tmp/up-default-disk.tmp
+    lsblk -d -b -o NAME,SIZE,RM 2>/dev/null | awk 'NR>1 && $3 != 1 {print $1, $2}' | sort -k2 -nr | head -1 | awk '{print "/dev/"$1}' > /tmp/up-default-disk.tmp
+    if [ ! -s /tmp/up-default-disk.tmp ]; then
+        lsblk -d -o NAME,SIZE -b 2>/dev/null | awk 'NR>1 {print $1, $2}' | sort -k2 -nr | head -1 | awk '{print "/dev/"$1}' > /tmp/up-default-disk.tmp
+    fi
 
     # Read default disk from file
     local default_disk=""
@@ -570,6 +592,25 @@ collect_all_inputs() {
     read -r fullname
     write_answer "fullname" "$fullname"
 
+    echo ""
+    local keymap=""
+    echo -e "${YELLOW}Keyboard layout (console keymap, default: us):${NC}"
+    echo -n "> "
+    read -r keymap
+    [ -z "$keymap" ] && keymap="us"
+    write_answer "keymap" "$keymap"
+    if command -v loadkeys >/dev/null 2>&1; then
+        loadkeys "$keymap" 2>/dev/null || echo -e "${YELLOW}Could not load keymap $keymap on this live system.${NC}"
+    fi
+
+    echo ""
+    local locale=""
+    echo -e "${YELLOW}Locale (default: en_US.UTF-8):${NC}"
+    echo -n "> "
+    read -r locale
+    [ -z "$locale" ] && locale="en_US.UTF-8"
+    write_answer "locale" "$locale"
+
     # User password
     echo ""
     local user_password
@@ -588,7 +629,9 @@ collect_all_inputs() {
         stty echo
         echo ""
 
-        if [ "$user_password" = "$confirm_password" ]; then
+        if [ "${#user_password}" -lt 8 ]; then
+            echo -e "${RED}Password must be at least 8 characters.${NC}"
+        elif [ "$user_password" = "$confirm_password" ]; then
             write_answer "password_$username" "$user_password"
             write_answer "password_confirm_$username" "$confirm_password"
             break
@@ -614,7 +657,9 @@ collect_all_inputs() {
         stty echo
         echo ""
 
-        if [ "$root_password" = "$confirm_root" ]; then
+        if [ "${#root_password}" -lt 8 ]; then
+            echo -e "${RED}Password must be at least 8 characters.${NC}"
+        elif [ "$root_password" = "$confirm_root" ]; then
             write_answer "password_root" "$root_password"
             write_answer "password_confirm_root" "$confirm_root"
             break
@@ -696,7 +741,9 @@ collect_all_inputs() {
 # Wait for installation to complete while serving mid-install prompts on this TTY.
 # Must stay in the foreground so read prompts work (background jobs steal/lose stdin).
 wait_for_installation() {
-    while [ ! -f "$STATE_DIR/install_complete.txt" ] && [ ! -f "$STATE_DIR/install_cancelled.txt" ]; do
+    while [ ! -f "$STATE_DIR/install_complete.txt" ] \
+        && [ ! -f "$STATE_DIR/install_cancelled.txt" ] \
+        && [ ! -f "$STATE_DIR/install_failed.txt" ]; do
         serve_pending_prompts_once
         sleep 1
     done
@@ -800,6 +847,34 @@ serve_pending_prompts_once() {
 
         echo "input_complete" > "$STATE_DIR/pane_state.txt"
     fi
+}
+
+show_cancelled() {
+    echo ""
+    echo -e "${RED}Installation cancelled.${NC}"
+    echo -e "${YELLOW}See /var/log/up/install.log for details.${NC}"
+    echo -e "${YELLOW}You can reboot or exit the installer.${NC}"
+    echo -n "> "
+    local choice
+    read -r choice || true
+    tmux detach 2>/dev/null || true
+    exit 1
+}
+
+show_failed() {
+    echo ""
+    echo -e "${RED}Installation failed.${NC}"
+    if [ -f "$STATE_DIR/install_failed.txt" ]; then
+        cat "$STATE_DIR/install_failed.txt"
+        echo ""
+    fi
+    echo -e "${YELLOW}See /var/log/up/install.log for details.${NC}"
+    echo -e "${YELLOW}The disk was not presented as a finished install.${NC}"
+    echo -n "> "
+    local choice
+    read -r choice || true
+    tmux detach 2>/dev/null || true
+    exit 1
 }
 
 # Show welcome wizard and handle reboot/exit
@@ -922,4 +997,10 @@ handle_pacstrap_failure() {
 # Main flow
 collect_all_inputs
 wait_for_installation
-show_welcome
+if [ -f "$STATE_DIR/install_cancelled.txt" ]; then
+    show_cancelled
+elif [ -f "$STATE_DIR/install_failed.txt" ]; then
+    show_failed
+else
+    show_welcome
+fi

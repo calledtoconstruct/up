@@ -4,6 +4,13 @@
 
 set -euo pipefail
 
+export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
+    UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+# shellcheck source=../configs/scripts/up-dmenu.sh
+source "$UP_ROOT/configs/scripts/up-dmenu.sh"
+
 # Configuration files
 XINITRC="${HOME}/.xinitrc"
 XSESSION="${HOME}/.xsession"
@@ -41,7 +48,7 @@ start_idle_lock() {
     fi
 
     # Start xautolock (5 minutes idle, lock with i3lock)
-    xautolock -time 5 -locker "i3lock -c 000000" -notify 30 -notifier "notify-send 'Screen will lock in 30 seconds'" &
+    xautolock -time 5 -locker "i3lock -c 000000" -notify 30 -notifier "notify-send 'Screen will lock in 30 seconds. Type your password and press Enter.'" &
 
     # Create autostart entry for persistence
     mkdir -p "${HOME}/.config/autostart"
@@ -49,7 +56,7 @@ start_idle_lock() {
 [Desktop Entry]
 Type=Application
 Name=Idle Lock
-Exec=xautolock -time 5 -locker "i3lock -c 000000" -notify 30 -notifier "notify-send 'Screen will lock in 30 seconds'"
+Exec=xautolock -time 5 -locker "i3lock -c 000000" -notify 30 -notifier "notify-send 'Screen will lock in 30 seconds. Type your password and press Enter.'"
 StartupNotify=false
 Terminal=false
 Hidden=false
@@ -94,7 +101,7 @@ show_status_menu() {
 
     local options="🔒  Toggle Idle Lock (Currently: $status)\n✅  Enable Idle Lock\n❌  Disable Idle Lock"
 
-    local choice=$(echo -e "$options" | rofi -dmenu -i -p "Idle Lock" -lines 3 -width 350 -kb-cancel Escape)
+    local choice=$(echo -e "$options" | up_dmenu "Idle Lock")
 
     case "$choice" in
         *Toggle*) toggle_idle_lock ;;

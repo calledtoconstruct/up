@@ -13,6 +13,9 @@ print_progress_bar() {
     local total="$2"
     local width=50
     local percentage=$((current * 100 / total))
+    if [ "$percentage" -gt 100 ]; then
+        percentage=100
+    fi
     local filled=$((percentage * width / 100))
     local empty=$((width - filled))
 

@@ -1,0 +1,57 @@
+#!/bin/bash
+# Confirm logout, reboot, or poweroff. --yes skips the prompt for --invoke.
+set -euo pipefail
+
+action="${1:-}"
+yes=0
+if [ "${2:-}" = "--yes" ] || [ "${UP_SESSION_YES:-}" = 1 ]; then
+    yes=1
+fi
+
+usage() {
+    echo "Usage: up-session-action logout|reboot|poweroff [--yes]" >&2
+    exit 1
+}
+
+case "$action" in
+    logout|reboot|poweroff) ;;
+    *) usage ;;
+esac
+
+if [ "$yes" -ne 1 ]; then
+    answer=""
+    confirmed=0
+    if [ -n "${DISPLAY:-}" ] && command -v upquick >/dev/null 2>&1; then
+        pick_status=0
+        choice=$(printf 'Confirm %s\nCancel\n' "$action" | upquick --pick "Confirm $action") || pick_status=$?
+        if [ "$pick_status" -eq 0 ]; then
+            confirmed=1
+            if [ "$choice" = "Confirm $action" ]; then
+                answer="yes"
+            fi
+        elif [ "$pick_status" -eq 1 ]; then
+            confirmed=1
+        fi
+    fi
+    if [ "$confirmed" -ne 1 ]; then
+        if [ -t 0 ]; then
+            printf 'Type yes to %s: ' "$action"
+            read -r answer
+        elif [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
+            exec alacritty --class up-session-action -e "$0" "$action"
+        else
+            echo "Type yes to $action from a terminal, or pass --yes." >&2
+            exit 1
+        fi
+    fi
+    if [ "${answer:-}" != "yes" ]; then
+        echo "Cancelled."
+        exit 0
+    fi
+fi
+
+case "$action" in
+    logout) exec i3-msg exit ;;
+    reboot) exec systemctl reboot --no-ask-password || exec sudo -n systemctl reboot ;;
+    poweroff) exec systemctl poweroff --no-ask-password || exec sudo -n systemctl poweroff ;;
+esac
