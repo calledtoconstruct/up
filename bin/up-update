@@ -159,47 +159,60 @@ echo "→ Pulling latest Up from git..."
 git config --global --add safe.directory "$UP_ROOT" 2>/dev/null || true
 # shellcheck source=../configs/scripts/up-upgrade-prep.sh
 source "$UP_ROOT/configs/scripts/up-upgrade-prep.sh"
-up_restore_vendor_git
-if [ -d "$UP_ROOT/.git" ]; then
-    GIT_TERMINAL_PROMPT=0
-    export GIT_TERMINAL_PROMPT
-    git -C "$UP_ROOT" config core.fileMode false 2>/dev/null || true
+if ! up_restore_vendor_git || [ ! -d "$UP_ROOT/.git" ]; then
+    echo "Could not restore the Up git checkout. Update aborted."
+    exit 1
+fi
+GIT_TERMINAL_PROMPT=0
+export GIT_TERMINAL_PROMPT
+git -C "$UP_ROOT" config core.fileMode false 2>/dev/null || true
 
-    if [ "$UP_ROOT" != "$VENDOR_ROOT" ]; then
-        echo "⚠ $UP_ROOT is not the installed vendor tree ($VENDOR_ROOT)."
-        echo "  Refusing to discard a development checkout. Skipping git update."
-    elif ! git -C "$UP_ROOT" fetch --prune origin; then
-        echo "⚠ git fetch failed (network?). Continuing with the local tree."
-    else
-        if ! git -C "$UP_ROOT" diff --quiet \
-            || ! git -C "$UP_ROOT" diff --cached --quiet \
-            || [ -n "$(git -C "$UP_ROOT" ls-files --others --exclude-standard)" ]; then
-            echo "→ Discarding local changes in $UP_ROOT (vendor tree is not a user workspace)."
-        fi
-        reset_ref=""
-        if git -C "$UP_ROOT" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
-            reset_ref='@{u}'
-        elif git -C "$UP_ROOT" rev-parse --verify -q origin/main >/dev/null; then
-            reset_ref="origin/main"
-        fi
-        if [ -z "$reset_ref" ]; then
-            echo "⚠ No upstream branch (origin/main). Skipping reset."
-        elif ! git -C "$UP_ROOT" reset --hard "$reset_ref"; then
-            echo "⚠ git reset --hard $reset_ref failed. Continuing with the local tree."
-        else
-            git -C "$UP_ROOT" clean -fd
-            echo "→ Tree matches $reset_ref"
-            # git clean is only this vendor checkout. Sibling dirs under
-            # /usr/local/share/ (including up-addons) are left alone.
-        fi
-        # Drop leftover up-update stashes from the old stash-pop path
-        while IFS= read -r stash_ref; do
-            [ -n "$stash_ref" ] || continue
-            git -C "$UP_ROOT" stash drop "$stash_ref" >/dev/null 2>&1 || true
-        done < <(git -C "$UP_ROOT" stash list | awk -F: '/up-update/{print $1}')
-    fi
+if [ "$UP_ROOT" != "$VENDOR_ROOT" ]; then
+    echo "⚠ $UP_ROOT is not the installed vendor tree ($VENDOR_ROOT)."
+    echo "  Refusing to discard a development checkout. Skipping git update."
+elif ! git -C "$UP_ROOT" fetch --prune origin; then
+    echo "git fetch failed. Update aborted."
+    exit 1
 else
-    echo "⚠ $UP_ROOT is not a git checkout; skipping pull."
+    if ! git -C "$UP_ROOT" diff --quiet \
+        || ! git -C "$UP_ROOT" diff --cached --quiet \
+        || [ -n "$(git -C "$UP_ROOT" ls-files --others --exclude-standard)" ]; then
+        echo "→ Discarding local changes in $UP_ROOT (vendor tree is not a user workspace)."
+    fi
+    reset_ref=""
+    if git -C "$UP_ROOT" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+        reset_ref='@{u}'
+    elif git -C "$UP_ROOT" rev-parse --verify -q origin/main >/dev/null; then
+        reset_ref="origin/main"
+    fi
+    if [ -z "$reset_ref" ]; then
+        echo "No upstream branch (origin/main). Update aborted."
+        exit 1
+    fi
+    # shellcheck source=../configs/scripts/up-update-verify.sh
+    source "$UP_ROOT/configs/scripts/up-update-verify.sh"
+    update_commit=$(git -C "$UP_ROOT" rev-parse "$reset_ref")
+    if ! up_verify_update_commit "$UP_ROOT" "$update_commit"; then
+        echo "Update commit is not signed by the Up update key or GitHub. Update aborted."
+        exit 1
+    fi
+    if ! git -C "$UP_ROOT" reset --hard "$reset_ref"; then
+        echo "git reset failed. Update aborted."
+        exit 1
+    fi
+    git -C "$UP_ROOT" clean -fd
+    echo "→ Tree matches $reset_ref"
+    # git clean is only this vendor checkout. Sibling dirs under
+    # /usr/local/share/ (including up-addons) are left alone.
+    # Drop leftover up-update stashes from the old stash-pop path
+    while IFS= read -r stash_ref; do
+        [ -n "$stash_ref" ] || continue
+        git -C "$UP_ROOT" stash drop "$stash_ref" >/dev/null 2>&1 || true
+    done < <(git -C "$UP_ROOT" stash list | awk -F: '/up-update/{print $1}')
+fi
+if [ "$UP_ROOT" = "$VENDOR_ROOT" ]; then
+    chown -R root:root "$UP_ROOT"
+    chmod -R go-w "$UP_ROOT"
 fi
 set_script_permissions
 install_bin_links

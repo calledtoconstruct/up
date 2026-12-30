@@ -494,6 +494,46 @@ collect_disk_and_partition() {
                 write_answer "partition_choice" "$partition_choice"
                 write_answer "confirm_partition" "yes"
                 write_answer "confirm_custom" "yes"
+                local encrypt_choice="" disk_passphrase="" disk_passphrase_confirm=""
+                while true; do
+                    echo -e "${YELLOW}Encrypt the disk? (yes/no):${NC}"
+                    echo -n "> "
+                    read -r encrypt_choice
+                    case "$encrypt_choice" in
+                        [Yy][Ee][Ss]|[Yy]|[Nn][Oo]|[Nn]) break ;;
+                        *) echo -e "${RED}Please answer yes or no.${NC}" ;;
+                    esac
+                done
+                if [[ "$encrypt_choice" =~ ^[Yy] ]]; then
+                    while true; do
+                        echo -e "${YELLOW}Enter a disk passphrase (minimum 8 characters):${NC}"
+                        echo -n "> "
+                        stty -echo
+                        read -r disk_passphrase
+                        stty echo
+                        echo ""
+                        echo -e "${YELLOW}Confirm disk passphrase:${NC}"
+                        echo -n "> "
+                        stty -echo
+                        read -r disk_passphrase_confirm
+                        stty echo
+                        echo ""
+                        if [ "${#disk_passphrase}" -lt 8 ]; then
+                            echo -e "${RED}Passphrase must be at least 8 characters.${NC}"
+                        elif [ "$disk_passphrase" = "$disk_passphrase_confirm" ]; then
+                            break
+                        else
+                            echo -e "${RED}Passphrases don't match. Please try again.${NC}"
+                        fi
+                    done
+                else
+                    disk_passphrase=""
+                    write_answer "disk_passphrase" ""
+                fi
+                if [ -n "$disk_passphrase" ]; then
+                    write_answer "disk_passphrase" "$disk_passphrase"
+                fi
+                chmod 600 "$STATE_DIR/disk_passphrase.answer" "$STATE_DIR/disk_passphrase.input" 2>/dev/null || true
                 return 0
                 ;;
             [Dd][Ii][Ss][Kk]|[Bb][Aa][Cc][Kk])

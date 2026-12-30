@@ -302,6 +302,8 @@ cp -a /root/up/.git /usr/local/share/up/ 2>/dev/null || true
 if [ -d /usr/local/share/up/.git ]; then
   git -C /usr/local/share/up config core.fileMode false 2>/dev/null || true
 fi
+chown -R root:root /usr/local/share/up
+chmod -R go-w /usr/local/share/up
 
 CONFIG_DIR="$UP_ROOT/configs"
 
@@ -562,6 +564,14 @@ else
         log_error "GRUB BIOS install failed on $DISK — system may be unbootable"
         exit 1
     fi
+fi
+
+# Encrypted root needs the encrypt hook and cryptdevice= before GRUB is written.
+if [ -f /root/up/.disk-encrypt ]; then
+  # shellcheck source=/dev/null
+  source "$UP_ROOT/configs/scripts/disk-encrypt.sh"
+  pacman -S --noconfirm --needed cryptsetup
+  up_enable_encrypted_boot "$(cat /root/up/.disk-encrypt)"
 fi
 
 # Generate GRUB configuration

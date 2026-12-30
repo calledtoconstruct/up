@@ -5,7 +5,7 @@ set -euo pipefail
 
 usage() {
 	cat <<'EOF'
-Usage: install-iso.sh /dev/DISK [--user NAME] [--hostname NAME] [--password PASS] [--timezone ZONE] [--ssh] [--yes]
+Usage: install-iso.sh /dev/DISK [--user NAME] [--hostname NAME] [--password PASS] [--timezone ZONE] [--ssh] [--encrypt] [--no-encrypt] [--yes]
 
 Boots from the Up Linux ISO, then erases DISK and installs Up.
 Without --yes it asks you to type the disk path again.
@@ -23,6 +23,7 @@ HOST_NAME="up"
 PASS=""
 TIMEZONE="UTC"
 SSH_SETUP="no"
+ENCRYPT=""
 YES=0
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -31,6 +32,8 @@ while [ $# -gt 0 ]; do
 		--password) PASS="${2:-}"; shift 2 ;;
 		--timezone) TIMEZONE="${2:-}"; shift 2 ;;
 		--ssh) SSH_SETUP="yes"; shift ;;
+		--encrypt) ENCRYPT="yes"; shift ;;
+		--no-encrypt) ENCRYPT="no"; shift ;;
 		--yes) YES=1; shift ;;
 		-h|--help) usage; exit 0 ;;
 		/dev/*) DISK="$1"; shift ;;
@@ -83,6 +86,24 @@ if [ "${#PASS}" -lt 8 ]; then
 	echo "The password must be at least 8 characters." >&2
 	exit 1
 fi
+if [ -z "$ENCRYPT" ] && [ "$YES" != 1 ]; then
+	printf 'Encrypt the disk? (yes/no): '
+	read -r encrypt_answer
+	case "$encrypt_answer" in
+		[Yy]|[Yy][Ee][Ss]) ENCRYPT="yes" ;;
+		*) ENCRYPT="no" ;;
+	esac
+fi
+DISK_PASSPHRASE=""
+if [ "$ENCRYPT" = "yes" ]; then
+	printf 'Disk passphrase: '
+	read -rs DISK_PASSPHRASE
+	echo
+	if [ "${#DISK_PASSPHRASE}" -lt 8 ]; then
+		echo "The disk passphrase must be at least 8 characters." >&2
+		exit 1
+	fi
+fi
 if [ "$YES" != 1 ] && [ "$TIMEZONE" = "UTC" ]; then
 	printf 'Timezone [UTC]: '
 	read -r tz_answer
@@ -108,6 +129,7 @@ timezone=$TIMEZONE
 username=$USER_NAME
 fullname=$USER_NAME
 password=$PASS
+disk_passphrase=$DISK_PASSPHRASE
 nvidia_drivers=no
 ssh_setup=$SSH_SETUP
 keymap=us

@@ -278,6 +278,10 @@ sudo passwd -l "$BUILD_USER"
 sudo rm -f /etc/lightdm/lightdm.conf.d/60-up-vm-autologin.conf
 sudo rm -f /etc/ssh/sshd_config.d/50-up-vm-test.conf
 sudo rm -rf /root/.ssh
+# 40-up-ssh.conf must not set PasswordAuthentication on this image.
+# Cloud-init writes 50-cloud-init.conf from the seed, and OpenSSH keeps the first value.
+sudo bash /usr/local/share/up/configs/scripts/ssh-harden.sh
+sudo bash /usr/local/share/up/configs/scripts/setup-firewall.sh
 
 # A new VM has empty firmware settings, so it only boots EFI/BOOT/BOOTX64.EFI.
 # The kernel is on that EFI partition, mounted at /boot, not on the root volume.

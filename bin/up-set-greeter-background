@@ -14,14 +14,13 @@ if [ -z "$src" ] || [ ! -f "$src" ]; then
     exit 2
 fi
 
-case "$src" in
-    /usr/local/share/up/configs/backgrounds/*|/usr/share/backgrounds/*|/home/*)
-        ;;
-    *)
-        echo "Refusing path outside backgrounds or home: $src" >&2
-        exit 3
-        ;;
-esac
+# shellcheck source=../configs/scripts/greeter-path.sh
+source /usr/local/share/up/configs/scripts/greeter-path.sh
+if ! greeter_source_ok "$src"; then
+    echo "Refusing path outside backgrounds or home: $src" >&2
+    exit 3
+fi
+src=$(realpath -e -- "$src")
 
 dest_dir=/usr/share/backgrounds/up
 dest="$dest_dir/current.jpg"
