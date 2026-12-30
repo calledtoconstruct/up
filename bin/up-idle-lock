@@ -13,13 +13,18 @@ source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 AUTOSTART="${HOME}/.config/autostart/xautolock.desktop"
 IDLE_PREF="${HOME}/.config/up/idle-lock"
 
-if ! command -v xautolock >/dev/null 2>&1; then
+XAUTOLOCK_BIN="${UP_XAUTOLOCK:-$(command -v xautolock || true)}"
+if [ -z "$XAUTOLOCK_BIN" ] || [ ! -x "$XAUTOLOCK_BIN" ]; then
     echo "Error: xautolock not available"
     exit 1
 fi
 
 is_idle_lock_active() {
-    pgrep -f "xautolock" >/dev/null 2>&1
+    if [ -n "${UP_XAUTOLOCK:-}" ]; then
+        pgrep -u "$(id -u)" -f "$XAUTOLOCK_BIN" >/dev/null 2>&1
+    else
+        pgrep -u "$(id -u)" -x xautolock >/dev/null 2>&1
+    fi
 }
 
 save_idle_choice() {
@@ -37,7 +42,7 @@ start_idle_lock() {
         return 0
     fi
 
-    xautolock -time 5 -locker "i3lock -c 000000" -notify 30 -notifier "notify-send 'Screen will lock in 30 seconds. Type your password and press Enter.'" &
+    "$XAUTOLOCK_BIN" -time 5 -locker "i3lock -c 000000" -notify 30 -notifier "notify-send 'Screen will lock in 30 seconds. Type your password and press Enter.'" &
 
     mkdir -p "${HOME}/.config/autostart"
     cat > "$AUTOSTART" << 'EOF'
@@ -65,7 +70,11 @@ stop_idle_lock() {
         return 0
     fi
 
-    pkill -f "xautolock" || true
+    if [ -n "${UP_XAUTOLOCK:-}" ]; then
+        pkill -u "$(id -u)" -f "$XAUTOLOCK_BIN" || true
+    else
+        pkill -u "$(id -u)" -x xautolock || true
+    fi
 
     rm -f "$AUTOSTART"
 

@@ -75,7 +75,7 @@ EOF
 chmod +x "$tmp/bin/xautolock" "$tmp/bin/notify-send"
 export XAUTOLOCK_LOG="$tmp/xautolock.log"
 : >"$XAUTOLOCK_LOG"
-if HOME="$tmp/home" PATH="$tmp/bin:$PATH" UP_ROOT="$ROOT" bash "$ROOT/bin/up-idle-lock" --login; then
+if HOME="$tmp/home" PATH="$tmp/bin:$PATH" UP_XAUTOLOCK="$tmp/bin/xautolock" UP_ROOT="$ROOT" bash "$ROOT/bin/up-idle-lock" --login; then
 	sleep 0.2
 	if grep -q started "$XAUTOLOCK_LOG"; then
 		ok "a login with no saved choice starts idle lock"
@@ -86,9 +86,9 @@ else
 	bad "idle lock login start failed"
 fi
 pkill -f "$tmp/bin/xautolock" >/dev/null 2>&1 || true
-HOME="$tmp/home" PATH="$tmp/bin:$PATH" UP_ROOT="$ROOT" bash "$ROOT/bin/up-idle-lock" --disable >/dev/null || true
+HOME="$tmp/home" PATH="$tmp/bin:$PATH" UP_XAUTOLOCK="$tmp/bin/xautolock" UP_ROOT="$ROOT" bash "$ROOT/bin/up-idle-lock" --disable >/dev/null || true
 : >"$XAUTOLOCK_LOG"
-HOME="$tmp/home" PATH="$tmp/bin:$PATH" UP_ROOT="$ROOT" bash "$ROOT/bin/up-idle-lock" --login || true
+HOME="$tmp/home" PATH="$tmp/bin:$PATH" UP_XAUTOLOCK="$tmp/bin/xautolock" UP_ROOT="$ROOT" bash "$ROOT/bin/up-idle-lock" --login || true
 sleep 0.2
 if grep -q started "$XAUTOLOCK_LOG"; then
 	bad "login restarted idle lock after it was turned off"
