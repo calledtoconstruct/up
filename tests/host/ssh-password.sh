@@ -39,6 +39,14 @@ else
 	bad "the firewall runs before sshd is enabled"
 fi
 
+openssh_line=$(grep -n 'pacman -S --noconfirm --needed openssh' "$ROOT/setup.sh" | head -n1 | cut -d: -f1)
+keygen_line=$(grep -n 'ssh_keygen_cmd=(ssh-keygen' "$ROOT/setup.sh" | head -n1 | cut -d: -f1)
+if [ -n "$openssh_line" ] && [ -n "$keygen_line" ] && [ "$openssh_line" -lt "$keygen_line" ]; then
+	ok "openssh is installed before the login key is generated"
+else
+	bad "ssh-keygen runs before openssh is installed"
+fi
+
 if [ -f "$mig" ] && grep -q 'ssh-harden.sh' "$mig" && grep -q 'setup-firewall.sh' "$mig"; then
 	ok "existing installs get the SSH and firewall change"
 else

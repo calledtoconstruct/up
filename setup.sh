@@ -243,6 +243,9 @@ if [[ "$SSH_SETUP" =~ ^[Yy][Ee][Ss]$ ]]; then
     SSH_PASSPHRASE=$(read_input "ssh_passphrase" "")
     
     log_info "Setting up SSH key authentication..."
+
+    # ssh-keygen is in openssh. A default install does not include that package.
+    pacman -S --noconfirm --needed openssh
     
     mkdir -p "/home/$USERNAME/.ssh"
     chmod 700 "/home/$USERNAME/.ssh"
@@ -271,7 +274,6 @@ if [[ "$SSH_SETUP" =~ ^[Yy][Ee][Ss]$ ]]; then
     fi
 
     # The firewall opens port 22 only after sshd is enabled.
-    pacman -S --noconfirm --needed openssh
     systemctl enable sshd.service
     bash "$UP_ROOT/configs/scripts/ssh-harden.sh"
 fi
