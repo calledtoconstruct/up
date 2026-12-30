@@ -1,9 +1,26 @@
 #!/bin/bash
 # Decide whether the greeter helper may copy a wallpaper. Sourced, not run.
 
+# The NOPASSWD helper runs as root. A home wallpaper must come from the
+# account that asked, not from another user's directory.
+greeter_home_root() {
+    local home=""
+    if [ -n "${UP_GREETER_HOME_ROOT:-}" ]; then
+        printf '%s\n' "$UP_GREETER_HOME_ROOT"
+        return 0
+    fi
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+        home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+        [ -n "$home" ] || return 1
+        printf '%s\n' "$home"
+        return 0
+    fi
+    return 1
+}
+
 greeter_source_ok() {
     local src="${1:-}"
-    local resolved root roots
+    local resolved root roots home
     local -a allowed=()
 
     [ -n "$src" ] || return 1
@@ -13,7 +30,8 @@ greeter_source_ok() {
 
     roots="${UP_GREETER_BACKGROUND_ROOTS:-/usr/local/share/up/configs/backgrounds:/usr/share/backgrounds}"
     IFS=: read -r -a allowed <<<"$roots"
-    allowed+=("${UP_GREETER_HOME_ROOT:-/home}")
+    home=$(greeter_home_root) || home=""
+    [ -n "$home" ] && allowed+=("$home")
 
     local ok=1
     for root in "${allowed[@]}"; do
@@ -41,10 +59,11 @@ greeter_source_ok() {
 greeter_copy_image() {
     local src="${1:-}"
     local dest="${2:-}"
-    local roots
+    local roots home
     [ -n "$src" ] && [ -n "$dest" ] || return 1
     roots="${UP_GREETER_BACKGROUND_ROOTS:-/usr/local/share/up/configs/backgrounds:/usr/share/backgrounds}"
-    roots="$roots:${UP_GREETER_HOME_ROOT:-/home}"
+    home=$(greeter_home_root) || home=""
+    [ -n "$home" ] && roots="$roots:$home"
     python3 - "$src" "$dest" "$roots" <<'PY'
 import os
 import stat
@@ -90,7 +109,12 @@ try:
             chunk = os.read(fd, 1024 * 1024)
             if not chunk:
                 break
-            os.write(tmp_fd, chunk)
+            view = memoryview(chunk)
+            while view:
+                written = os.write(tmp_fd, view)
+                if written <= 0:
+                    sys.exit(3)
+                view = view[written:]
         os.fchmod(tmp_fd, 0o644)
         if os.geteuid() == 0:
             os.fchown(tmp_fd, 0, 0)
