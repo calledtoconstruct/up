@@ -326,4 +326,14 @@ sync
 sudo fstrim -av
 # The SSH session is already open. Drop the build login before the disk is published.
 sudo rm -f /etc/sudoers.d/zz-up-vm-test "/home/$BUILD_USER/.ssh/authorized_keys"
+for leftover in \
+	/etc/ssh/sshd_config.d/50-up-vm-test.conf \
+	/etc/lightdm/lightdm.conf.d/60-up-vm-autologin.conf \
+	/etc/sudoers.d/zz-up-vm-test \
+	/var/lib/up/vm-test; do
+	if [ -e "$leftover" ]; then
+		echo "seal-modc: vm-test hook still present: $leftover" >&2
+		exit 1
+	fi
+done
 echo "SEAL_MODC_OK"

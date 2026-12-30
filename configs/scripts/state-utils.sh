@@ -12,10 +12,15 @@ STATE_UTILS_LOADED=1
 
 STATE_DIR="${STATE_DIR:-/tmp/up-state}"
 
+lock_state_dir() {
+    mkdir -p "$STATE_DIR" 2>/dev/null || true
+    chmod 700 "$STATE_DIR" 2>/dev/null || true
+}
+
 state_set() {
     local key="$1"
     local value="$2"
-    mkdir -p "$STATE_DIR" 2>/dev/null || true
+    lock_state_dir
     local dest="$STATE_DIR/$key"
     local tmp="${dest}.tmp.$$"
     printf '%s\n' "$value" > "$tmp"
@@ -66,7 +71,7 @@ trim_value() {
 write_answer() {
     local input_type="$1"
     local value="${2-}"
-    mkdir -p "$STATE_DIR" 2>/dev/null || true
+    lock_state_dir
 
     local answer_file="$STATE_DIR/${input_type}.answer"
     local input_file="$STATE_DIR/${input_type}.input"
@@ -79,6 +84,12 @@ write_answer() {
     tmp="${input_file}.tmp.$$"
     printf '%s\n' "$value" > "$tmp"
     mv -f "$tmp" "$input_file"
+
+    case "$input_type" in
+        password_*|disk_passphrase)
+            chmod 600 "$answer_file" "$input_file" 2>/dev/null || true
+            ;;
+    esac
 
     rm -f "$STATE_DIR/${input_type}.reprompt" 2>/dev/null || true
 }

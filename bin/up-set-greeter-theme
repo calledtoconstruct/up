@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Write the LightDM greeter theme as root. The greeter config is not group-writable.
+# Usage: up-set-greeter-theme [GTK-THEME]
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "up-set-greeter-theme must run as root" >&2
+    exit 1
+fi
+
+theme="${1:-Materia}"
+case "$theme" in
+    ''|*[!A-Za-z0-9._-]*)
+        echo "Refusing greeter theme name: $theme" >&2
+        exit 3
+        ;;
+esac
+
+still="${UP_LOGIN_BACKGROUND:-/usr/share/backgrounds/up/login.jpg}"
+theme_conf="${UP_GREETER_THEME_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf}"
+greeter="${UP_GREETER_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf}"
+
+mkdir -p "$(dirname "$theme_conf")"
+cat > "$theme_conf" << EOF
+# LightDM GTK Greeter Theme Configuration
+# Written by up-set-greeter-theme
+
+[greeter]
+theme-name = $theme
+background = $still
+EOF
+chown root:root "$theme_conf"
+chmod 644 "$theme_conf"
+
+if [ -f "$greeter" ]; then
+    if grep -qE '^[[:space:]]*background[[:space:]]*=' "$greeter"; then
+        sed -i "s|^[[:space:]]*background[[:space:]]*=.*|background = $still|" "$greeter"
+    else
+        printf '\nbackground = %s\n' "$still" >>"$greeter"
+    fi
+    chown root:root "$greeter"
+    chmod 644 "$greeter"
+fi
+
+echo "greeter theme = $theme"

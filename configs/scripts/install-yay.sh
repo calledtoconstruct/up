@@ -46,51 +46,29 @@ install_yay() {
         return 0
     fi
     
-    _yay_log "→ Installing yay for AUR support..."
-    
-    # Install build dependencies (use --quiet to suppress package list)
-    _yay_run pacman -Syu --noconfirm --quiet || true
-    _yay_run pacman -S --needed --noconfirm --quiet git base-devel || true
-    
-    # Prepare build directory owned by user (makepkg refuses to run as root)
-    mkdir -p /tmp/yaybuild
-    chown nobody:nobody /tmp/yaybuild 2>/dev/null || true
+    _yay_log "→ Installing yay from the signed up-pkgs repository..."
 
-    local build_success=false
-
-    cd /tmp/yaybuild
-    if _yay_run runuser -u nobody -- git clone --depth 1 https://aur.archlinux.org/yay-bin.git; then
-        cd yay-bin
-        if _yay_run runuser -u nobody -- makepkg -s --noconfirm; then
-            build_success=true
-        fi
-    fi
-
-    # Check if package was built
-    if [ "$build_success" = true ] && ls yay-bin-*.pkg.tar.zst 1>/dev/null 2>&1; then
-        # Install the built package (cannot use --quiet to suppress output)
-        _yay_run pacman -U --noconfirm yay-bin-*.pkg.tar.zst || true
-    fi
-
-    # Clean up build directory
-    cd /
-    rm -rf /tmp/yaybuild
-
-    # Verify yay is installed
-    if command -v yay &> /dev/null; then
-        _yay_log "→ yay installed successfully"
-        _yay_log "→ Refreshing yay catalog"
-        # Run as root during installation (chroot environment)
-        _yay_run yay -Sy --noconfirm --quiet || true
-
-        YAY_AVAILABLE=true
-        return 0
-    else
-        _yay_log "→ Warning: yay installation failed"
-        _yay_log "→ You can install it manually after reboot:"
-        _yay_log "→   git clone https://aur.archlinux.org/yay-bin.git"
-        _yay_log "→   cd yay-bin && makepkg -si"
+    local up_root="${UP_ROOT:-/usr/local/share/up}"
+    # shellcheck source=up-pkgs.sh
+    source "$up_root/configs/scripts/up-pkgs.sh"
+    if ! setup_up_pkgs_repo; then
+        _yay_log "→ Warning: the signed up-pkgs repository is unavailable"
         YAY_AVAILABLE=false
         return 1
     fi
+
+    # base-devel stays off the default install. AUR builds need it when asked.
+    # The system upgrade stays on up-update.
+    _yay_run pacman -S --needed --noconfirm --quiet yay git base-devel || true
+
+    if command -v yay &> /dev/null; then
+        _yay_log "→ yay installed successfully"
+        YAY_AVAILABLE=true
+        return 0
+    fi
+
+    _yay_log "→ Warning: yay installation failed"
+    _yay_log "→ The signed up-pkgs repository must carry the yay package."
+    YAY_AVAILABLE=false
+    return 1
 }

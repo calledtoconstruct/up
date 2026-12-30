@@ -96,8 +96,11 @@ set_password_via_state() {
 
 set_password_via_state "$USERNAME"
 set_password_via_state "root"
+rm -f "$STATE_DIR"/password_*.answer "$STATE_DIR"/password_*.input
 
 echo "%wheel ALL=(ALL) ALL" >/etc/sudoers.d/wheel
+chown root:root /etc/sudoers.d/wheel
+chmod 440 /etc/sudoers.d/wheel
 if ! grep -q '@includedir /etc/sudoers.d' /etc/sudoers 2>/dev/null; then
     echo '@includedir /etc/sudoers.d' >> /etc/sudoers
 fi
@@ -361,8 +364,7 @@ chmod +x "/home/$USERNAME/.config/polybar/launch.sh" 2>/dev/null || true
 rm -f /usr/share/xsessions/i3.desktop 2>/dev/null || true
 rm -f /usr/share/xsessions/i3-with-shmconfig.desktop 2>/dev/null || true
 
-# Create LightDM theme config with group-writable permissions
-# Users in 'up' group can change themes without sudo
+# LightDM reads these files. Theme changes go through the root greeter helper.
 mkdir -p "/etc/lightdm/lightdm-gtk-greeter.conf.d"
 install -d -m 775 -o root -g up /usr/share/backgrounds/up
 if [ -f "$CONFIG_DIR/backgrounds/login.jpg" ]; then
@@ -374,12 +376,11 @@ cat > "/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf" << 'EOF'
 theme-name = Materia
 background = /usr/share/backgrounds/up/login.jpg
 EOF
-chown root:up "/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf"
-chmod 664 "/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf"
-# Greeter reads this file, not conf.d — allow the up group to update background=
+chown root:root "/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf"
+chmod 644 "/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf"
 if [ -f /etc/lightdm/lightdm-gtk-greeter.conf ]; then
-  chown root:up /etc/lightdm/lightdm-gtk-greeter.conf
-  chmod 664 /etc/lightdm/lightdm-gtk-greeter.conf
+  chown root:root /etc/lightdm/lightdm-gtk-greeter.conf
+  chmod 644 /etc/lightdm/lightdm-gtk-greeter.conf
 fi
 
 generate_zshrc "$USERNAME"
