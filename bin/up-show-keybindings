@@ -22,7 +22,7 @@ show_full_keybindings() {
 
 # Show in rofi menu for quick reference
 show_quick_reference() {
-    generate_help_text "rofi" | rofi -dmenu -i -p "Keybindings Reference" -markup-rows -lines 25 -width 800 -kb-cancel Escape
+    generate_help_text "rofi" | "${UP_ROOT}/bin/up-dmenu" "Keybindings Reference"
 }
 
 # Main logic

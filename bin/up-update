@@ -2,7 +2,7 @@
 # Up Linux updater — single supported update path
 # Couples git pull + migrations + system packages + config refresh
 # Prefer this over raw pacman -Syu (which skips migrations).
-# Usage: up-update [-y]
+# Usage: up-update [-y] [--reboot]
 #
 # Safe to run as a normal user: re-execs via sudo using an absolute path
 # (sudo's secure_path does not include /usr/local/share/up/bin).
@@ -80,7 +80,14 @@ fi
 
 # Running as root from here
 AUTO_YES=false
-[[ "${1:-}" == "-y" ]] && AUTO_YES=true
+AUTO_REBOOT=false
+for arg in "$@"; do
+    case "$arg" in
+        -y) AUTO_YES=true ;;
+        --reboot) AUTO_REBOOT=true ;;
+    esac
+done
+export AUTO_YES AUTO_REBOOT
 
 VERSION="unknown"
 [ -f "$UP_ROOT/version" ] && VERSION=$(tr -d '[:space:]' < "$UP_ROOT/version")

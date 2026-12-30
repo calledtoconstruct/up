@@ -1,6 +1,6 @@
 # Installation
 
-Boot an official Arch ISO, clone this repo, run `./install.sh`. About 15 minutes later you have X11 + i3 + a themed desktop.
+Boot the Up ISO, or boot an official Arch ISO, clone this repo, and run `./install.sh`. About 15 minutes later you have X11 + i3 + a themed desktop.
 
 ## Hardware
 
@@ -82,6 +82,20 @@ Skip software that needs AVX/SSE4.2 or a modern GPU (some Electron apps with har
 
 ## Quick Start
 
+### From the Up ISO
+
+Boot the Up ISO. `iso-live.sh` waits for a default route, then starts the guided `./install.sh`. If the machine is WiFi-only:
+
+```bash
+iwctl station wlan0 connect YOUR_NETWORK
+```
+
+For a named-disk fast path on the same ISO:
+
+```bash
+install-iso.sh /dev/nvme0n1
+```
+
 ### From Arch ISO
 
 ```bash
@@ -113,7 +127,7 @@ sudo up-update             # supported system/config update path
 | Check | How |
 |-------|-----|
 | Terminal opens | `Super + Return` |
-| App launcher | `Super + Alt + Space` |
+| Apps menu | `Super + Alt + Space` |
 | System menu | `Super + Space` |
 | UpQuick bar visible | Top of screen |
 | Network | Super+Ctrl+W |
@@ -168,11 +182,12 @@ Packages are installed in order of importance, with different failure handling:
 | Keybinding | Action |
 |------------|--------|
 | `Super + Space` | System menu (Go). **Install → Package** adds any Arch app; **Install → AUR** uses yay |
-| `Super + Alt + Space` | Application launcher (rofi) |
+| `Super + Alt + Space` | Menu, opened on Apps |
 | `Super + Shift + G` | Theme switcher |
 | `Super + Ctrl + R` | Restart i3 |
 | `Super + Enter` | Terminal (Alacritty) |
-| `Super + Shift + T` | System monitor (btop) |
+| `Super + Ctrl + O` | System monitor |
+| `Super + 1` | Workspace chord. Super + 1 then Super + 0 reaches 10. Release Super to commit. |
 | `Super + Shift + A` | Grok AI assistant |
 | `Super + Shift + B` | Web browser |
 | `Super + Shift + C` | Calculator |

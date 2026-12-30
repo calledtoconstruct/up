@@ -3,10 +3,15 @@
 set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
+    UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+# shellcheck source=../configs/scripts/up-dmenu.sh
+source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 
 choices=$(printf '%s\n' grok claude codex opencode)
-if [ -n "${DISPLAY:-}" ] && command -v rofi >/dev/null 2>&1; then
-    pick=$(printf '%s\n' "$choices" | rofi -dmenu -i -p "Default agent" -kb-cancel Escape || true)
+if [ -n "${DISPLAY:-}" ]; then
+    pick=$(printf '%s\n' "$choices" | up_dmenu "Default agent" || true)
 else
     echo "Agents: grok claude codex opencode" >&2
     read -r -p "Default agent: " pick

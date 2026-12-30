@@ -89,7 +89,7 @@
     ### Misc/Advanced ###
 
     # Action picker — rofi is the desktop launcher; dmenu is not installed.
-    dmenu = /usr/bin/rofi -dmenu -p dunst:
+    dmenu = /usr/local/bin/up-dmenu -p dunst:
 
     # Browser for opening urls in context of a notification.
     browser = /usr/bin/firefox -new-tab

@@ -19,6 +19,8 @@ Essential shortcuts
   Super + Shift + G      Theme switcher
   Super + Shift + K      Show keybindings
   Super + Ctrl + R       Restart i3
+  Super + 1              Switch workspace. Super + 1 then Super + 0 reaches 10.
+                         Release Super to commit a one-digit workspace.
 
 First steps
   1. Connect to WiFi (if needed):
@@ -49,6 +51,10 @@ Logs
 
 EOF
 }
+
+if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
+    exec alacritty --class up-quickstart -e "$UP_ROOT/configs/scripts/quickstart.sh"
+fi
 
 if [ -t 1 ]; then
     show_help | less -R

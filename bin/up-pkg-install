@@ -18,8 +18,8 @@ pick_packages() {
             --bind 'alt-p:toggle-preview'
         return
     fi
-    if [ -n "${DISPLAY:-}" ] && command -v rofi >/dev/null 2>&1; then
-        rofi -dmenu -i -p "Package name(s)" -kb-cancel Escape
+    if [ -n "${DISPLAY:-}" ]; then
+        "$UP_ROOT/bin/up-dmenu" "Package name(s)"
         return
     fi
     read -r -p "Package name(s): " names

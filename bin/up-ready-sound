@@ -3,6 +3,11 @@
 set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
+    UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+# shellcheck source=../configs/scripts/up-dmenu.sh
+source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 CONFIG_FILE="${HOME}/.config/up/config"
 CURTAIN="${UP_ROOT}/configs/scripts/session-curtain.sh"
 
@@ -79,8 +84,7 @@ show_menu() {
     is_enabled && status="On"
     local options=" Toggle ready sound (currently: ${status})"$'\n'" Enable"$'\n'" Disable"
     local choice
-    choice=$(printf '%s\n' "$options" | rofi -dmenu -i -p "Ready sound" \
-        -lines 3 -width 400 -kb-cancel Escape || true)
+    choice=$(printf '%s\n' "$options" | up_dmenu "Ready sound" || true)
     case "$choice" in
         *Toggle*) toggle_sound ;;
         *Enable*) enable_sound ;;

@@ -125,6 +125,8 @@ write_answer "nvidia_drivers" "$(answer_get nvidia_drivers no)"
 write_answer "ssh_setup" "$(answer_get ssh_setup yes)"
 write_answer "ssh_key_type" "$(answer_get ssh_key_type ed25519)"
 write_answer "ssh_passphrase" ""
+write_answer "keymap" "$(answer_get keymap us)"
+write_answer "locale" "$(answer_get locale en_US.UTF-8)"
 
 echo "Unattended answers: disk=$DISK user=$USERNAME host=$HOSTNAME mode=$BOOT_MODE"
 echo "Starting bootstrap (this takes a long time)..."

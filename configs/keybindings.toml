@@ -146,13 +146,13 @@ browser = "firefox"
 "Super+Shift+Control+A" = { desc = "Launch default coding agent", command = "up-agent --pick" }
 "Super+Shift+B" = { desc = "Open browser", command = "dex ~/.local/share/applications/browser.desktop" }
 "Super+Shift+C" = { desc = "Open calculator", command = "dex ~/.local/share/applications/calculator.desktop" }
-"Super+Shift+D" = { desc = "Open Docker", command = "dex ~/.local/share/applications/docker.desktop" }
+"Super+Shift+D" = { desc = "Open Docker", command = "/usr/local/bin/up-launch-or-notify --terminal lazydocker" }
 "Super+Shift+E" = { desc = "Open editor", command = "$term -e i3-sensible-editor" }
 "Super+Shift+F" = { desc = "Open file manager", command = "dex ~/.local/share/applications/file-manager.desktop" }
 "Super+Shift+G" = { desc = "Switch theme", command = "/usr/local/share/up/configs/scripts/switch-theme.sh --interactive" }
 "Super+Shift+H" = { desc = "Quickstart guide", command = "/usr/local/share/up/configs/scripts/quickstart.sh" }
 "Super+Shift+M" = { desc = "Open music player", command = "dex ~/.local/share/applications/music.desktop" }
-"Super+Shift+O" = { desc = "Open Obsidian", command = "obsidian -disable-gpu" }
+"Super+Shift+O" = { desc = "Open Obsidian", command = "/usr/local/bin/up-launch-or-notify obsidian -disable-gpu" }
 "Super+Shift+X" = { desc = "Open X applications", command = "dex ~/.local/share/applications/x.desktop" }
 
 # ============================================================================

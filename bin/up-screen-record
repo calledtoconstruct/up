@@ -4,6 +4,13 @@
 
 set -euo pipefail
 
+export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
+    UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+# shellcheck source=../configs/scripts/up-dmenu.sh
+source "$UP_ROOT/configs/scripts/up-dmenu.sh"
+
 # Configuration
 OUTPUT_DIR="$HOME/Videos/Screen Recordings"
 PID_FILE="/tmp/up-screen-record.pid"
@@ -98,7 +105,7 @@ start_recording() {
 show_options_menu() {
     local options="📹  Start Recording (no audio)\n🎵  Start Recording (system audio)\n🎤  Start Recording (microphone)\n🎼  Start Recording (system + mic)\n⏹️  Stop Recording"
 
-    local choice=$(echo -e "$options" | rofi -dmenu -i -p "Screen Recording" -lines 5 -width 300 -kb-cancel Escape)
+    local choice=$(echo -e "$options" | up_dmenu "Screen Recording")
 
     case "$choice" in
         *no*audio*) start_recording "none" ;;
@@ -124,7 +131,7 @@ else
             stop_recording
             ;;
         --start)
-            local audio="${2:-none}"
+            audio="${2:-none}"
             if is_recording; then
                 notify-send "Screen Recording" "Recording already in progress" -u normal
                 exit 1

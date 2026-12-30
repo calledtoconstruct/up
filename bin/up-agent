@@ -36,7 +36,7 @@ if [ -z "$agent" ]; then
         exec "$UP_ROOT/bin/up-default-agent-pick"
     fi
     echo "Choose a default agent: up-default-agent grok|claude|codex|opencode" >&2
-    echo "Or: Super+Alt+Space → Setup → Agent" >&2
+    echo "Or: Super+Space → Setup → Agent" >&2
     exit 1
 fi
 

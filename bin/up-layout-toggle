@@ -4,6 +4,13 @@
 # Split direction is default_orientation.
 set -euo pipefail
 
+export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
+if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
+    UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+# shellcheck source=../configs/scripts/up-dmenu.sh
+source "$UP_ROOT/configs/scripts/up-dmenu.sh"
+
 I3_CONFIG="${HOME}/.config/i3/config"
 
 if [ ! -f "$I3_CONFIG" ]; then
@@ -88,7 +95,7 @@ show_layout_menu() {
     fi
 
     local choice
-    choice=$(echo -e "$options" | rofi -dmenu -i -p "Workspace Layout" -lines 2 -width 300 -kb-cancel Escape || true)
+    choice=$(echo -e "$options" | up_dmenu "Workspace Layout" || true)
 
     case "$choice" in
         *Horizontal*) set_layout "horizontal" ;;

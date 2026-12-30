@@ -1,0 +1,142 @@
+#!/bin/bash
+# Host-safe checks for the UX critical (major) fixes.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+fail=0
+ok() { printf 'OK  %s\n' "$1"; }
+bad() { printf 'FAIL %s\n' "$1"; fail=1; }
+
+need() {
+	local file="$1"
+	local pattern="$2"
+	local label="$3"
+	if [ -f "$ROOT/$file" ] && grep -Eq -- "$pattern" "$ROOT/$file"; then
+		ok "$label"
+	else
+		bad "$label"
+	fi
+}
+
+need bin/up-session-action 'Type yes to' \
+	"session action helper asks first"
+need configs/scripts/system-menu.sh 'up-session-action' \
+	"system menu power actions use the session helper"
+upquick_requests=""
+for candidate in "$ROOT/../upquick/src/data/requests.cc"; do
+	if [ -f "$candidate" ]; then
+		upquick_requests="$candidate"
+		break
+	fi
+done
+if [ -n "$upquick_requests" ]; then
+	if grep -q 'up-session-action", "logout"' "$upquick_requests" \
+		&& grep -q 'up-session-action", "reboot"' "$upquick_requests" \
+		&& grep -q 'up-session-action", "poweroff"' "$upquick_requests"; then
+		ok "live UpQuick power actions use the session helper"
+	else
+		bad "live UpQuick power actions still skip confirmation"
+	fi
+else
+	ok "UpQuick sources are not on this machine"
+fi
+need bin/up-launch-or-notify 'is not installed' \
+	"missing shortcut apps notify"
+need configs/keybindings.toml 'up-launch-or-notify' \
+	"Obsidian bind uses the missing-app wrapper"
+need configs/local/share/applications/docker.desktop 'up-launch-or-notify' \
+	"Docker desktop file uses the missing-app wrapper"
+need configs/scripts/quickstart.sh 'Super \+ 1 then Super \+ 0' \
+	"Quick Start documents workspace chords"
+need docs/INSTALL.md 'Super \+ 1 then Super \+ 0' \
+	"INSTALL.md documents workspace chords"
+need configs/scripts/input-watcher.sh 'password_too_short|at least 8 characters' \
+	"installer rejects short passwords"
+need configs/scripts/input-watcher.sh 'Invalid selection. Please try again' \
+	"timezone picker asks again"
+if grep -q 'Invalid selection. Using UTC' "$ROOT/configs/scripts/input-watcher.sh"; then
+	bad "invalid timezone still falls back to UTC"
+else
+	ok "invalid timezone does not silently become UTC"
+fi
+need configs/scripts/input-watcher.sh 'write_answer "keymap"' \
+	"installer asks for a keyboard layout"
+need configs/scripts/input-watcher.sh 'write_answer "locale"' \
+	"installer asks for a locale"
+need setup.sh 'KEYMAP=' \
+	"setup writes the chosen keymap"
+need setup.sh 'read_input "locale"' \
+	"setup reads the chosen locale"
+need install.sh 'No network yet' \
+	"install.sh checks the network first"
+need install.sh 'echo 27' \
+	"progress total is 27"
+need configs/scripts/progress-bar-watcher.sh 'percentage" -gt 100' \
+	"progress watcher caps the percent"
+need configs/scripts/input-watcher.sh 'Please enter continue or cancel' \
+	"Ctrl+C cancel requires an explicit reply"
+need configs/scripts/input-watcher.sh 'removable' \
+	"disk table marks removable media"
+need iso-live.sh 'iwctl' \
+	"ISO wait screen explains WiFi"
+need install-iso.sh 'SSH_SETUP="no"' \
+	"ISO fast path leaves SSH off by default"
+need install-iso.sh '--timezone' \
+	"ISO fast path accepts a timezone"
+need configs/scripts/package-groups.sh 'still_failed' \
+	"essential retry re-checks failures"
+need configs/scripts/first-boot-notification.sh 'install_report_has_failures' \
+	"first boot uses a real failure check"
+if grep -q "FAILED_|failed" "$ROOT/configs/scripts/first-boot-notification.sh"; then
+	bad "first boot still matches the word failed"
+else
+	ok "first boot does not match the word failed"
+fi
+need bin/up-agent 'Super\+Space → Setup → Agent' \
+	"up-agent names Super+Space"
+if grep -q 'Super+Alt+Space → Setup' "$ROOT/bin/up-agent"; then
+	bad "up-agent still points Setup at Super+Alt+Space"
+else
+	ok "up-agent does not point Setup at Super+Alt+Space"
+fi
+need bin/up-pkg-aur-install 'install-yay.sh' \
+	"AUR install can bootstrap yay"
+need bin/up-help 'Super\+Ctrl\+R' \
+	"help restarts i3 with the live shortcut"
+if grep -q 'Super+Shift+R' "$ROOT/bin/up-help"; then
+	bad "help still says Super+Shift+R"
+else
+	ok "help no longer says Super+Shift+R"
+fi
+need bin/up-help '/usr/local/share/up/configs/themes' \
+	"help names the vendor theme path"
+need docs/INSTALL.md 'Up ISO' \
+	"INSTALL.md documents the Up ISO"
+need README.md 'Up ISO' \
+	"README documents the Up ISO"
+need bin/up-pkg-remove 'Type yes to remove' \
+	"package remove asks for yes"
+need bin/up-add-user 'Press Enter to close' \
+	"add user waits before the window closes"
+need configs/scripts/system-menu.sh 'not installed on this system' \
+	"missing plugin tools do not ask to clone a repo"
+need configs/scripts/system-menu.sh 'Type your password and press Enter' \
+	"lock fallback tells the user what to do"
+need bin/up-update '--reboot' \
+	"up-update has an explicit reboot flag"
+need configs/scripts/update-finish.sh 'AUTO_REBOOT' \
+	"finish step does not reboot on -y alone"
+need bin/up-screen-record 'audio="\$\{2:-none\}"' \
+	"screen-record --start uses a normal variable"
+
+if grep -q 'local audio=' "$ROOT/bin/up-screen-record"; then
+	bad "screen-record --start still uses local at script level"
+else
+	ok "screen-record --start does not use local at script level"
+fi
+
+if [ "$fail" -ne 0 ]; then
+	echo "ux-critical: FAIL"
+	exit 1
+fi
+echo "ux-critical: OK"

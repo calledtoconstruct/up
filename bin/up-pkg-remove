@@ -15,8 +15,8 @@ pick_packages() {
             --preview-window 'down:60%:wrap'
         return
     fi
-    if [ -n "${DISPLAY:-}" ] && command -v rofi >/dev/null 2>&1; then
-        rofi -dmenu -i -p "Remove package(s)" -kb-cancel Escape
+    if [ -n "${DISPLAY:-}" ]; then
+        "${UP_ROOT:-/usr/local/share/up}/bin/up-dmenu" "Remove package(s)"
         return
     fi
     read -r -p "Package name(s) to remove: " names
@@ -31,5 +31,10 @@ if [ ${#pkgs[@]} -eq 0 ] || [ -z "${pkgs[0]:-}" ]; then
 fi
 
 echo "Removing: ${pkgs[*]}"
+read -r -p "Type yes to remove these packages: " confirm
+if [ "$confirm" != "yes" ]; then
+    echo "Cancelled."
+    exit 0
+fi
 sudo pacman -Rns --noconfirm "${pkgs[@]}"
 echo "Done."
