@@ -130,9 +130,7 @@ apply_desktop_image() {
         echo "Error: background not found: $path" >&2
         return 1
     fi
-    if command -v feh >/dev/null 2>&1; then
-        feh --bg-fill --no-fehbg "$path"
-    fi
+    feh --bg-fill --no-fehbg "$path"
     mkdir -p "$(dirname "$HOME/.config/up-background")"
     printf '%s\n' "$path" > "$HOME/.config/up-background"
     set_lightdm_background "$path" || true

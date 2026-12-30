@@ -24,11 +24,7 @@ notify() {
     local message="$2"
     local urgency="${3:-normal}"
 
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send "$title" "$message" -u "$urgency" 2>/dev/null || echo "$title: $message"
-    else
-        echo "$title: $message"
-    fi
+    notify-send "$title" "$message" -u "$urgency"
 }
 
 is_idle_lock_active() {

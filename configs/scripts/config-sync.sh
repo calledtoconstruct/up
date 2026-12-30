@@ -30,8 +30,8 @@ sync_config_files() {
     # apply (logged-out font/fade edits). Skip the switcher otherwise.
     local applied_hash_file="${XDG_STATE_HOME:-$HOME/.local/state}/up/desktop/config-applied.sha256"
     local current_hash="" applied_hash=""
-    if [ -f "$CONFIG_FILE" ] && command -v sha256sum >/dev/null 2>&1; then
-        current_hash=$(sha256sum "$CONFIG_FILE" 2>/dev/null | awk '{print $1}')
+    if [ -f "$CONFIG_FILE" ]; then
+        current_hash=$(sha256sum "$CONFIG_FILE" | awk '{print $1}')
     fi
     if [ -f "$applied_hash_file" ]; then
         applied_hash=$(tr -d '[:space:]' <"$applied_hash_file" 2>/dev/null || true)
@@ -52,8 +52,8 @@ sync_config_files() {
     if [ -n "$current_hash" ]; then
         mkdir -p "$(dirname "$applied_hash_file")" 2>/dev/null || true
         # Re-hash: compositor apply may have rewritten fade/blur/dim.
-        if command -v sha256sum >/dev/null 2>&1 && [ -f "$CONFIG_FILE" ]; then
-            sha256sum "$CONFIG_FILE" 2>/dev/null | awk '{print $1}' >"$applied_hash_file" || true
+        if [ -f "$CONFIG_FILE" ]; then
+            sha256sum "$CONFIG_FILE" | awk '{print $1}' >"$applied_hash_file"
         fi
     fi
 

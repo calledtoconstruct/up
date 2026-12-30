@@ -126,10 +126,6 @@ if [ "$INTERACTIVE" = true ]; then
     exec "${UPQUICK_BIN:-upquick}" --menu themes
 fi
 
-have_cmd() {
-    command -v "$1" >/dev/null 2>&1
-}
-
 is_graphical_session() {
     [ -n "${DISPLAY:-}" ]
 }
@@ -139,13 +135,13 @@ set_gsettings_value() {
     local key="$2"
     local value="$3"
 
-    if is_graphical_session && have_cmd gsettings; then
+    if is_graphical_session; then
         gsettings set "$schema" "$key" "$value" 2>/dev/null || true
     fi
 }
 
 ensure_xsettingsd_running() {
-    if ! is_graphical_session || ! have_cmd xsettingsd; then
+    if ! is_graphical_session; then
         return
     fi
 
@@ -155,7 +151,7 @@ ensure_xsettingsd_running() {
 }
 
 reload_i3_if_running() {
-    if is_graphical_session && have_cmd i3-msg; then
+    if is_graphical_session; then
         i3-msg reload >/dev/null 2>&1 || true
     fi
 }
@@ -163,7 +159,7 @@ reload_i3_if_running() {
 # Wait until i3 IPC answers — polybar's internal/i3 module stays empty if it
 # connects mid-reload (theme/font apply path).
 wait_for_i3_ipc() {
-    if ! is_graphical_session || ! have_cmd i3-msg; then
+    if ! is_graphical_session; then
         return 0
     fi
     local i
@@ -1309,10 +1305,6 @@ cleanup_old_themes() {
 # GTK apps do not notice theme changes on their own. Thunar watches the
 # theme name; signaling it kills the app.
 signal_gtk_apps() {
-    if ! have_cmd pkill; then
-        return
-    fi
-    
     local gtk_apps="nautilus nemo pcmanfm geany mousepad gedit \
                     gnome-calculator gnome-system-monitor \
                     gthumb eog firefox libreoffice"
@@ -1337,15 +1329,12 @@ refresh_gtk_theme() {
     if [ -f "$xsettingsd_conf" ]; then
         sed -i "s/^Net\/ThemeName.*/Net\/ThemeName \"$theme_name\"/" "$xsettingsd_conf"
         # Signal xsettingsd to reload and broadcast changes
-        if have_cmd pkill; then
-            pkill -HUP xsettingsd 2>/dev/null || true
-            # Small delay to let xsettingsd process the change
-            sleep 0.1
-        fi
+        pkill -HUP xsettingsd 2>/dev/null || true
+        sleep 0.1
     fi
     
     # Also set via gsettings for modern GTK apps
-    if is_graphical_session && have_cmd gsettings; then
+    if is_graphical_session; then
         gsettings set org.gnome.desktop.interface gtk-theme "$theme_name" 2>/dev/null || true
         gsettings set org.gnome.desktop.interface color-scheme "prefer-dark" 2>/dev/null || true
     fi
@@ -1440,8 +1429,8 @@ apply_background() {
     fi
 
     if [ -n "$bg_path" ] && [ -f "$bg_path" ]; then
-        if is_graphical_session && have_cmd feh; then
-            feh --bg-fill --no-fehbg "$bg_path" 2>/dev/null || true
+        if is_graphical_session; then
+            feh --bg-fill --no-fehbg "$bg_path"
         fi
         # Save background path for restoration on login
         echo "$bg_path" > "$HOME/.config/up-background"

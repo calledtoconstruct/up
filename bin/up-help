@@ -185,10 +185,10 @@ show_help() {
 
 show_help_page() {
     local topic="${1:-}"
-    if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
+    if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ]; then
         exec alacritty --class up-help -e "$0" "$topic"
     fi
-    if [ -t 1 ] && command -v less >/dev/null 2>&1; then
+    if [ -t 1 ]; then
         show_help "$topic" | less -R
     else
         show_help "$topic"

@@ -36,9 +36,7 @@ run_command() {
             if resolved=$(resolve_up_cmd "$bin"); then
                 bin="$resolved"
             else
-                if command -v notify-send >/dev/null 2>&1; then
-                    notify-send -u critical "System Menu" "Command not found: $bin" 2>/dev/null || true
-                fi
+                notify-send -u critical "System Menu" "Command not found: $bin"
                 return 1
             fi
             ;;

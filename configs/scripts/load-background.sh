@@ -19,7 +19,7 @@ fi
 if [ -f "$BG_STATE_FILE" ]; then
     bg_path=$(cat "$BG_STATE_FILE")
     if [ -n "$bg_path" ] && [ -f "$bg_path" ]; then
-        feh --bg-fill --no-fehbg "$bg_path" 2>/dev/null || true
+        feh --bg-fill --no-fehbg "$bg_path"
         exit 0
     fi
 fi
@@ -28,12 +28,12 @@ if [ -f "$STATE_FILE" ]; then
     theme=$(cat "$STATE_FILE")
     bg_path=$(find_background "$theme")
     if [ -n "$bg_path" ] && [ -f "$bg_path" ]; then
-        feh --bg-fill --no-fehbg "$bg_path" 2>/dev/null || true
+        feh --bg-fill --no-fehbg "$bg_path"
         exit 0
     fi
 fi
 
 bg_path=$(find_background "")
 if [ -n "$bg_path" ] && [ -f "$bg_path" ]; then
-    feh --bg-fill --no-fehbg "$bg_path" 2>/dev/null || true
+    feh --bg-fill --no-fehbg "$bg_path"
 fi

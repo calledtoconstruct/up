@@ -33,8 +33,6 @@ BG_STATE_FILE="${HOME}/.config/up-background"
 GREETER_BG_FILE="/usr/share/backgrounds/up/current.jpg"
 GREETER_CONF="/etc/lightdm/lightdm-gtk-greeter.conf"
 
-have_cmd() { command -v "$1" >/dev/null 2>&1; }
-
 read_config_key() {
     local key="$1"
     [ -f "$CONFIG_FILE" ] || { echo ""; return 0; }
@@ -111,11 +109,7 @@ resolve_login() {
 
 source_hash() {
     local src="$1"
-    if have_cmd sha256sum; then
-        sha256sum "$src" 2>/dev/null | awk '{print $1}'
-    else
-        cksum "$src" 2>/dev/null | awk '{print $1}'
-    fi
+    sha256sum "$src" | awk '{print $1}'
 }
 
 frames_ready_in() {
@@ -213,10 +207,6 @@ prepare() {
         return 0
     fi
 
-    if ! have_cmd ffmpeg; then
-        return 0
-    fi
-
     rm -rf "$(seq_dir login)" "$(seq_dir session)" "$(seq_dir blend)"
     # Drop the old single-sequence layout (frame-01.jpg at cache root).
     rm -f "$CACHE_DIR"/frame-*.jpg
@@ -240,9 +230,8 @@ prepare() {
 set_root_image() {
     local img="$1"
     [ -f "$img" ] || return 0
-    have_cmd feh || return 0
     [ -n "${DISPLAY:-}" ] || return 0
-    feh --bg-fill --no-fehbg "$img" 2>/dev/null || true
+    feh --bg-fill --no-fehbg "$img"
 }
 
 playback_list() {
@@ -263,7 +252,6 @@ playback_list() {
 play_paths() {
     local img
     [ -n "${DISPLAY:-}" ] || return 0
-    have_cmd feh || return 0
     while IFS= read -r img; do
         [ -n "$img" ] || continue
         set_root_image "$img"
@@ -328,18 +316,12 @@ ready_sound_enabled() {
 play_sound() {
     ready_sound_enabled || return 0
     [ -f "$SOUND" ] || return 0
-    if have_cmd pw-play; then
-        pw-play "$SOUND" >/dev/null 2>&1 || true
-    elif have_cmd paplay; then
-        paplay "$SOUND" >/dev/null 2>&1 || true
-    elif have_cmd ffplay; then
-        ffplay -nodisp -autoexit -loglevel quiet "$SOUND" >/dev/null 2>&1 || true
-    fi
+    pw-play "$SOUND" >/dev/null
 }
 
 wait_for_ready() {
     local i
-    if have_cmd i3-msg && [ -n "${DISPLAY:-}" ]; then
+    if [ -n "${DISPLAY:-}" ]; then
         for i in $(seq 1 40); do
             i3-msg -t get_version >/dev/null 2>&1 && break
             sleep 0.05
@@ -349,12 +331,10 @@ wait_for_ready() {
         [ -s "$HOME/.config/i3/keybindings.conf" ] && break
         sleep 0.05
     done
-    if have_cmd pgrep; then
-        for i in $(seq 1 20); do
-            pgrep -u "$(id -u)" -x polybar >/dev/null 2>&1 && break
-            sleep 0.05
-        done
-    fi
+    for i in $(seq 1 20); do
+        pgrep -u "$(id -u)" -x polybar >/dev/null 2>&1 && break
+        sleep 0.05
+    done
     if [ -f "$FADE_PIDFILE" ]; then
         local pid
         pid=$(tr -d '[:space:]' <"$FADE_PIDFILE" 2>/dev/null || true)
@@ -373,12 +353,9 @@ reveal() {
     fade_out
     restore_wallpaper
     rm -f "$LOCK" "$FADE_PIDFILE"
-    if have_cmd notify-send; then
-        notify-send -u low -t 2500 \
-            "Desktop ready" \
-            "Super+Return opens a terminal. Super+Space opens the menu." \
-            2>/dev/null || true
-    fi
+    notify-send -u low -t 2500 \
+        "Desktop ready" \
+        "Super+Return opens a terminal. Super+Space opens the menu."
     play_sound
 }
 

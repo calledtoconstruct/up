@@ -22,16 +22,9 @@ record_once() {
 record_once
 
 if [ "${UP_CLIPBOARD_ONCE:-}" = 1 ]; then
-    if command -v clipnotify >/dev/null 2>&1; then
-        clipnotify || true
-    fi
+    clipnotify
     record_once
     exit 0
-fi
-
-if ! command -v clipnotify >/dev/null 2>&1; then
-    echo "clipnotify is not installed" >&2
-    exit 1
 fi
 
 while clipnotify; do

@@ -4,24 +4,14 @@
 set -euo pipefail
 
 pick_color() {
-    if command -v gpick >/dev/null 2>&1; then
-        temp_file=$(mktemp)
-        timeout 30 gpick --all > "$temp_file" 2>/dev/null || true
-        color=$(cat "$temp_file" 2>/dev/null || echo "")
-        rm -f "$temp_file"
+    temp_file=$(mktemp)
+    timeout 30 gpick --all > "$temp_file" 2>/dev/null || true
+    color=$(cat "$temp_file" 2>/dev/null || echo "")
+    rm -f "$temp_file"
 
-        if [ -n "$color" ] && [[ "$color" =~ ^#[0-9A-Fa-f]{6}$ ]]; then
-            echo "$color"
-            return 0
-        fi
-    fi
-
-    if command -v xcolor >/dev/null 2>&1; then
-        color=$(timeout 30 xcolor 2>/dev/null || echo "")
-        if [ -n "$color" ] && [[ "$color" =~ ^#[0-9A-Fa-f]{6}$ ]]; then
-            echo "$color"
-            return 0
-        fi
+    if [ -n "$color" ] && [[ "$color" =~ ^#[0-9A-Fa-f]{6}$ ]]; then
+        echo "$color"
+        return 0
     fi
 
     echo ""
@@ -34,10 +24,8 @@ main() {
     color=$(pick_color)
 
     if [ -n "$color" ]; then
-        if command -v xclip >/dev/null 2>&1; then
-            echo -n "$color" | xclip -selection clipboard
-            echo -n "$color" | xclip -selection primary
-        fi
+        echo -n "$color" | xclip -selection clipboard
+        echo -n "$color" | xclip -selection primary
 
         notify-send "Color Picked" "$color" -u normal
 

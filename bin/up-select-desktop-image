@@ -45,7 +45,7 @@ EOF
 done
 
 if [ ! -f "$STATE_FILE" ]; then
-    notify-send "Error" "No current theme found. Please switch themes first." -u critical 2>/dev/null || true
+    notify-send "Error" "No current theme found. Please switch themes first." -u critical
     echo "Error: no current theme in $STATE_FILE" >&2
     exit 1
 fi
@@ -58,7 +58,7 @@ fi
 
 mapfile -t BG_ARRAY < <(list_theme_backgrounds "$CURRENT_THEME")
 if [ ${#BG_ARRAY[@]} -eq 0 ] || [ -z "${BG_ARRAY[0]:-}" ]; then
-    notify-send "No Backgrounds Available" "Theme '${CURRENT_THEME}' has no background images." -u normal 2>/dev/null || true
+    notify-send "No Backgrounds Available" "Theme '${CURRENT_THEME}' has no background images." -u normal
     echo "Error: no backgrounds for theme ${CURRENT_THEME}" >&2
     exit 1
 fi

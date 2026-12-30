@@ -24,8 +24,6 @@ picom --daemon --config "$HOME/.config/picom/config" &
 
 unset UP_DESKTOP_INLINE
 
-if command -v systemctl >/dev/null 2>&1; then
-    systemctl --user start up-crash-watch.service 2>/dev/null || true
-fi
+systemctl --user start up-crash-watch.service
 
 exec i3

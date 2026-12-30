@@ -61,12 +61,4 @@ if [ "$before" != "$after" ]; then
     sleep 0.2
 fi
 
-if ! command -v flameshot >/dev/null 2>&1; then
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send -u critical "Screenshot" "flameshot is not installed" 2>/dev/null || true
-    fi
-    echo "flameshot is not installed" >&2
-    exit 1
-fi
-
 exec flameshot gui "$@"

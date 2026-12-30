@@ -13,11 +13,7 @@ CURTAIN="${UP_ROOT}/configs/scripts/session-curtain.sh"
 
 notify() {
     local title="$1" message="$2" urgency="${3:-normal}"
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send "$title" "$message" -u "$urgency" 2>/dev/null || echo "$title: $message"
-    else
-        echo "$title: $message"
-    fi
+    notify-send "$title" "$message" -u "$urgency"
 }
 
 read_ready_sound() {

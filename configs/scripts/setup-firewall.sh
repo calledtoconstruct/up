@@ -2,13 +2,6 @@
 # Configure UFW after package installation. Do NOT set shell options when sourced.
 
 setup_firewall() {
-    if ! command -v ufw >/dev/null 2>&1; then
-        if declare -f log_warning >/dev/null 2>&1; then
-            log_warning "ufw not installed — skipping firewall setup"
-        fi
-        return 1
-    fi
-
     if declare -f log_info >/dev/null 2>&1; then
         log_info "Configuring UFW firewall..."
     fi

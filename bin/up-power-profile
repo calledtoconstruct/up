@@ -14,10 +14,8 @@ notify() {
     local title="$1"
     local message="$2"
     local urgency="${3:-normal}"
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send -u "$urgency" "$title" "$message" 2>/dev/null || true
-    fi
-    echo "$title: $message" >&2 || true
+    notify-send -u "$urgency" "$title" "$message"
+    echo "$title: $message" >&2
 }
 
 have_ppd() {
