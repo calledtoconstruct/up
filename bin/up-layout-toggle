@@ -18,17 +18,6 @@ if [ ! -f "$I3_CONFIG" ]; then
     exit 1
 fi
 
-notify() {
-    local title="$1"
-    local message="$2"
-    local urgency="${3:-normal}"
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send "$title" "$message" -u "$urgency" 2>/dev/null || echo "$title: $message"
-    else
-        echo "$title: $message"
-    fi
-}
-
 get_current_layout() {
     local line
     line=$(grep -E '^[[:space:]]*default_orientation[[:space:]]+' "$I3_CONFIG" 2>/dev/null | tail -1 || true)
@@ -59,17 +48,15 @@ set_layout() {
     mv "$temp_config" "$I3_CONFIG"
     chmod 644 "$I3_CONFIG" 2>/dev/null || true
 
-    if command -v i3-msg >/dev/null 2>&1; then
-        i3-msg reload >/dev/null 2>&1 || true
-        # Apply to the focused container immediately (reload only affects new splits)
-        if [ "$layout" = "vertical" ]; then
-            i3-msg split v >/dev/null 2>&1 || true
-        else
-            i3-msg split h >/dev/null 2>&1 || true
-        fi
+    i3-msg reload >/dev/null || true
+    # Apply to the focused container immediately (reload only affects new splits)
+    if [ "$layout" = "vertical" ]; then
+        i3-msg split v >/dev/null || true
+    else
+        i3-msg split h >/dev/null || true
     fi
 
-    notify "Workspace Layout" "New windows split $layout" "normal"
+    notify-send "Workspace Layout" "New windows split $layout" -u normal
 }
 
 toggle_layout() {

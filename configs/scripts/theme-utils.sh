@@ -1,79 +1,65 @@
 #!/bin/bash
-# Shared utility functions for theme scripts
-# Source this file: source /path/to/theme-utils.sh
+# Shared theme helpers.
 
 set -euo pipefail
 
-# Guard against multiple sourcing
 if [ -n "${THEME_UTILS_LOADED:-}" ]; then
     return 0
 fi
 THEME_UTILS_LOADED=1
 
-# Config file location
 CONFIG_FILE="$HOME/.config/up/config"
 
-# Function to read config values
 read_config() {
     local key="$1"
     grep "^[^#]*${key} =" "$CONFIG_FILE" 2>/dev/null | sed 's/.*= *//' | tr -d ' ' || echo ""
 }
 
-# Function to apply theme changes if needed
-# Returns: true if theme was changed, false otherwise
+# Returns 0 only when it just wrote a new theme. Files only; desktop-agent reloads UI.
 apply_theme_if_changed() {
     local config_theme="$1"
     local state_file="$2"
 
-    # Read current applied state
     local current_theme=""
     if [ -f "$state_file" ]; then
         current_theme=$(cat "$state_file")
     fi
 
-    # Check if theme needs to be applied (files only — desktop agent reloads UI)
     if [ -n "$config_theme" ] && [ "$config_theme" != "$current_theme" ]; then
         echo "Theme change detected: $current_theme -> $config_theme"
         if UP_DESKTOP_INLINE=1 \
             "$UP_ROOT/configs/scripts/switch-theme.sh" --theme "$config_theme" --no-reload >/dev/null 2>&1; then
             echo "Applied theme files: $config_theme"
-            return 0  # true
+            return 0
         else
             echo "Failed to apply theme: $config_theme"
-            return 1  # false
+            return 1
         fi
     fi
-    return 1  # false, no change needed
+    return 1
 }
 
-# Get the themes directory
 get_themes_dir() {
     echo "$UP_ROOT/configs/themes"
 }
 
-# Get nested theme value from TOML
-# Usage: get_theme_nested "theme_name" "section" "key"
 get_theme_nested() {
     local theme="$1"
     local section="$2"
     local key="$3"
     local themes_dir="${THEMES_DIR:-$(get_themes_dir)}"
-    
-    # First try app-specific section
+
     local value=$(sed -n "/^\[$section\]/,/^\[/p" "$themes_dir/${theme}.toml" 2>/dev/null | grep "^${key} = " | sed 's/.*= *"\?\([^"]*\)"\?/\1/' | tr -d ' ')
-    
-    # If not found and section is not "colors", try standard [colors] section
+
     if [ -z "$value" ] && [ "$section" != "colors" ]; then
         value=$(sed -n "/^\[colors\]/,/^\[/p" "$themes_dir/${theme}.toml" 2>/dev/null | grep "^${key} = " | sed 's/.*= *"\?\([^"]*\)"\?/\1/' | tr -d ' ')
     fi
-    
+
     echo "$value"
 }
 
-# Unique image paths for a theme's current mode (TOML directory, that mode's
-# folder, Arch fallbacks). dark/ and light/ are separate modes, so a walk of
-# the family folder stays one level deep.
-# Usage: list_theme_backgrounds "theme_name"
+# Unique image paths for a theme's current mode. dark/ and light/ are separate
+# modes, so a walk of the family folder stays one level deep.
 list_theme_backgrounds() {
     local theme="$1"
     local themes_dir="${THEMES_DIR:-$(get_themes_dir)}"
@@ -138,61 +124,72 @@ wallpaper_is_for_theme() {
     return 1
 }
 
-# Apply a wallpaper path (feh + state file + LightDM when writable).
+# Sets CURRENT_THEME, CURRENT_BG, and BG_ARRAY for the active theme.
+load_current_theme_backgrounds() {
+    local state_file="$HOME/.config/up-theme"
+    local bg_state_file="$HOME/.config/up-background"
+
+    if [ ! -f "$state_file" ]; then
+        notify-send "Error" "No current theme found. Please switch themes first." -u critical
+        echo "Error: no current theme in $state_file" >&2
+        return 1
+    fi
+
+    CURRENT_THEME=$(tr -d '[:space:]' < "$state_file")
+    CURRENT_BG=""
+    if [ -f "$bg_state_file" ]; then
+        CURRENT_BG=$(cat "$bg_state_file")
+    fi
+
+    mapfile -t BG_ARRAY < <(list_theme_backgrounds "$CURRENT_THEME")
+    if [ ${#BG_ARRAY[@]} -eq 0 ] || [ -z "${BG_ARRAY[0]:-}" ]; then
+        notify-send "No Backgrounds Available" "Theme '${CURRENT_THEME}' has no background images." -u normal
+        echo "Error: no backgrounds for theme ${CURRENT_THEME}" >&2
+        return 1
+    fi
+}
+
 apply_desktop_image() {
     local path="$1"
     if [ ! -f "$path" ]; then
         echo "Error: background not found: $path" >&2
         return 1
     fi
-    if command -v feh >/dev/null 2>&1; then
-        feh --bg-fill --no-fehbg "$path"
-    fi
+    feh --bg-fill --no-fehbg "$path"
     mkdir -p "$(dirname "$HOME/.config/up-background")"
     printf '%s\n' "$path" > "$HOME/.config/up-background"
     set_lightdm_background "$path" || true
-    # Pre-render login curtain frames (blur/dim) for the next session
     if [ -x "${UP_ROOT}/configs/scripts/session-curtain.sh" ]; then
         "${UP_ROOT}/configs/scripts/session-curtain.sh" prepare "$path" || true
     fi
 }
 
-# Find a background image for a theme
-# Usage: find_background "theme_name"
-# Returns: path to background image or empty string
 find_background() {
     local theme="$1"
     local bg_path=""
     local themes_dir="${THEMES_DIR:-$(get_themes_dir)}"
 
-    # Get background config from theme TOML
     local bg_image=$(get_theme_nested "$theme" "background" "image" 2>/dev/null || true)
     local bg_directory=$(get_theme_nested "$theme" "background" "directory" 2>/dev/null || true)
     local bg_fallback=$(get_theme_nested "$theme" "background" "fallback" 2>/dev/null || true)
 
-    # Priority 1: Explicit image path in theme config
     if [ -n "$bg_image" ] && [ -f "$bg_image" ]; then
         echo "$bg_image"
         return
-    # Priority 2: User custom background by theme name
     elif [ -f "$HOME/.config/up/backgrounds/${theme}.jpg" ]; then
         echo "$HOME/.config/up/backgrounds/${theme}.jpg"
         return
     elif [ -f "$HOME/.config/up/backgrounds/${theme}.png" ]; then
         echo "$HOME/.config/up/backgrounds/${theme}.png"
         return
-    # Priority 3: System backgrounds directory (installed backgrounds)
     elif [ -f "$UP_ROOT/configs/backgrounds/${theme}.jpg" ]; then
         echo "$UP_ROOT/configs/backgrounds/${theme}.jpg"
         return
     elif [ -f "$UP_ROOT/configs/backgrounds/${theme}.png" ]; then
         echo "$UP_ROOT/configs/backgrounds/${theme}.png"
         return
-    # Priority 4: Theme-specific wallpaper package directory (resolve relative paths)
     elif [ -n "$bg_directory" ]; then
-        # Resolve relative paths from theme file location
         if [[ "$bg_directory" == ../* ]]; then
-            # Relative path - resolve from themes directory
             local theme_dir=$(dirname "$themes_dir/${theme}.toml")
             bg_directory="$theme_dir/$bg_directory"
         fi

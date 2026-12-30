@@ -53,11 +53,9 @@ is_truthy() {
 is_virtual=false
 virt_type="none"
 
-if command -v systemd-detect-virt >/dev/null 2>&1; then
-    if systemd-detect-virt -q 2>/dev/null; then
-        is_virtual=true
-        virt_type=$(systemd-detect-virt 2>/dev/null || echo "vm")
-    fi
+if systemd-detect-virt -q 2>/dev/null; then
+    is_virtual=true
+    virt_type=$(systemd-detect-virt 2>/dev/null || echo "vm")
 fi
 
 if [ "$is_virtual" = false ] && [ -r /proc/cpuinfo ]; then
@@ -139,19 +137,13 @@ ram_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
 ram_gb=$(( (ram_kb + 524288) / 1048576 ))  # rounded GiB
 [ "$ram_gb" -lt 1 ] && ram_gb=1
 
-cpus=$(nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)
+cpus=$(nproc)
 [ -z "$cpus" ] && cpus=1
 
 # --- machine id (cache invalidation) -----------------------------------------
 
 machine_bits="${virt_type}|${gpu_vendors}|ram=${ram_gb}|cpus=${cpus}"
-if command -v sha256sum >/dev/null 2>&1; then
-    machine_id=$(printf '%s' "$machine_bits" | sha256sum | awk '{print $1}' | cut -c1-16)
-elif command -v md5sum >/dev/null 2>&1; then
-    machine_id=$(printf '%s' "$machine_bits" | md5sum | awk '{print $1}' | cut -c1-16)
-else
-    machine_id=$(printf '%s' "$machine_bits" | cksum | awk '{print $1}')
-fi
+machine_id=$(printf '%s' "$machine_bits" | sha256sum | awk '{print $1}' | cut -c1-16)
 
 if [ "$ID_ONLY" = true ]; then
     q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }

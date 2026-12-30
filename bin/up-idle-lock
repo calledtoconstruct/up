@@ -1,6 +1,5 @@
 #!/bin/bash
-# Idle Lock Toggle - Enable/disable automatic screen locking on idle
-# Modifies xautolock configuration
+# Enable or disable automatic screen locking on idle.
 
 set -euo pipefail
 
@@ -11,46 +10,25 @@ fi
 # shellcheck source=../configs/scripts/up-dmenu.sh
 source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 
-# Configuration files
-XINITRC="${HOME}/.xinitrc"
-XSESSION="${HOME}/.xsession"
 AUTOSTART="${HOME}/.config/autostart/xautolock.desktop"
 
-# Check if xautolock is available
 if ! command -v xautolock >/dev/null 2>&1; then
     echo "Error: xautolock not available"
     exit 1
 fi
 
-# Safe notification function
-notify() {
-    local title="$1"
-    local message="$2"
-    local urgency="${3:-normal}"
-
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send "$title" "$message" -u "$urgency" 2>/dev/null || echo "$title: $message"
-    else
-        echo "$title: $message"
-    fi
-}
-
-# Check if idle lock is active
 is_idle_lock_active() {
     pgrep -f "xautolock" >/dev/null 2>&1
 }
 
-# Start idle lock
 start_idle_lock() {
     if is_idle_lock_active; then
-        notify "Idle Lock" "Already active" "normal"
+        notify-send "Idle Lock" "Already active" -u normal
         return 0
     fi
 
-    # Start xautolock (5 minutes idle, lock with i3lock)
     xautolock -time 5 -locker "i3lock -c 000000" -notify 30 -notifier "notify-send 'Screen will lock in 30 seconds. Type your password and press Enter.'" &
 
-    # Create autostart entry for persistence
     mkdir -p "${HOME}/.config/autostart"
     cat > "$AUTOSTART" << 'EOF'
 [Desktop Entry]
@@ -64,26 +42,22 @@ NoDisplay=false
 X-GNOME-Autostart-enabled=true
 EOF
 
-    notify "Idle Lock" "Enabled - Screen will lock after 5 minutes idle" "normal"
+    notify-send "Idle Lock" "Enabled - Screen will lock after 5 minutes idle" -u normal
 }
 
-# Stop idle lock
 stop_idle_lock() {
     if ! is_idle_lock_active; then
-        notify "Idle Lock" "Already disabled" "normal"
+        notify-send "Idle Lock" "Already disabled" -u normal
         return 0
     fi
 
-    # Kill xautolock processes
     pkill -f "xautolock" || true
 
-    # Remove autostart entry
     rm -f "$AUTOSTART"
 
-    notify "Idle Lock" "Disabled - Screen will not auto-lock" "normal"
+    notify-send "Idle Lock" "Disabled - Screen will not auto-lock" -u normal
 }
 
-# Toggle idle lock
 toggle_idle_lock() {
     if is_idle_lock_active; then
         stop_idle_lock
@@ -92,7 +66,6 @@ toggle_idle_lock() {
     fi
 }
 
-# Show status menu
 show_status_menu() {
     local status="Disabled"
     if is_idle_lock_active; then
@@ -111,9 +84,7 @@ show_status_menu() {
     esac
 }
 
-# Main logic
 if [ $# -eq 0 ]; then
-    # No arguments - show menu
     show_status_menu
 else
     case "$1" in

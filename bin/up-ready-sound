@@ -11,15 +11,6 @@ source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 CONFIG_FILE="${HOME}/.config/up/config"
 CURTAIN="${UP_ROOT}/configs/scripts/session-curtain.sh"
 
-notify() {
-    local title="$1" message="$2" urgency="${3:-normal}"
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send "$title" "$message" -u "$urgency" 2>/dev/null || echo "$title: $message"
-    else
-        echo "$title: $message"
-    fi
-}
-
 read_ready_sound() {
     [ -f "$CONFIG_FILE" ] || { echo "false"; return 0; }
     grep -E '^[[:space:]]*ready_sound[[:space:]]*=' "$CONFIG_FILE" 2>/dev/null \
@@ -59,7 +50,7 @@ set_ready_sound() {
 
 enable_sound() {
     set_ready_sound true
-    notify "Ready sound" "On — a short chime plays when the desktop is ready" "normal"
+    notify-send "Ready sound" "On — a short chime plays when the desktop is ready" -u normal
     if [ -x "$CURTAIN" ]; then
         # Preview so the user hears the same file login will use
         UP_ROOT="$UP_ROOT" "$CURTAIN" play-sound || true
@@ -68,7 +59,7 @@ enable_sound() {
 
 disable_sound() {
     set_ready_sound false
-    notify "Ready sound" "Off" "normal"
+    notify-send "Ready sound" "Off" -u normal
 }
 
 toggle_sound() {

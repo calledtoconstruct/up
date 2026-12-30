@@ -1,12 +1,10 @@
 #!/bin/bash
-# Load background on i3 startup
-# Uses shared theme-utils.sh for background discovery
+# Load the desktop background at i3 startup.
 
 set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
-# Get script directory and source utilities
 SCRIPT_DIR="$UP_ROOT/configs/scripts"
 source "$SCRIPT_DIR/theme-utils.sh"
 
@@ -18,27 +16,24 @@ if [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/up/session-curtain/active" ]; the
     exit 0
 fi
 
-# Check if we have a saved background from a theme switch
 if [ -f "$BG_STATE_FILE" ]; then
     bg_path=$(cat "$BG_STATE_FILE")
     if [ -n "$bg_path" ] && [ -f "$bg_path" ]; then
-        feh --bg-fill --no-fehbg "$bg_path" 2>/dev/null || true
+        feh --bg-fill --no-fehbg "$bg_path" || true
         exit 0
     fi
 fi
 
-# Fallback: try to load based on current theme
 if [ -f "$STATE_FILE" ]; then
     theme=$(cat "$STATE_FILE")
     bg_path=$(find_background "$theme")
     if [ -n "$bg_path" ] && [ -f "$bg_path" ]; then
-        feh --bg-fill --no-fehbg "$bg_path" 2>/dev/null || true
+        feh --bg-fill --no-fehbg "$bg_path" || true
         exit 0
     fi
 fi
 
-# Final fallback: use find_background with no theme (returns archlinux default)
 bg_path=$(find_background "")
 if [ -n "$bg_path" ] && [ -f "$bg_path" ]; then
-    feh --bg-fill --no-fehbg "$bg_path" 2>/dev/null || true
+    feh --bg-fill --no-fehbg "$bg_path" || true
 fi

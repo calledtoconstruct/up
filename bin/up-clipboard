@@ -16,9 +16,6 @@ json_escape() {
 }
 
 current_clip() {
-    if ! command -v xclip >/dev/null 2>&1; then
-        return 1
-    fi
     xclip -selection clipboard -o 2>/dev/null || true
 }
 

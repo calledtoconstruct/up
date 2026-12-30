@@ -21,10 +21,6 @@ connected_output() {
 
 set_scale() {
     local scale="$1"
-    if ! command -v xrandr >/dev/null 2>&1; then
-        echo "Display Scale: xrandr not available" >&2
-        exit 1
-    fi
     local display
     display=$(connected_output)
     if [ -z "$display" ]; then

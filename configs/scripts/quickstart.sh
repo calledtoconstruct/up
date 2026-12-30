@@ -52,7 +52,7 @@ Logs
 EOF
 }
 
-if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
+if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ]; then
     exec alacritty --class up-quickstart -e "$UP_ROOT/configs/scripts/quickstart.sh"
 fi
 

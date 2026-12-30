@@ -10,10 +10,6 @@ up_restore_vendor_git() {
 	if [ -d "$root/.git" ]; then
 		return 0
 	fi
-	if ! command -v git >/dev/null 2>&1; then
-		echo "⚠ git is missing; cannot restore the vendor checkout."
-		return 0
-	fi
 
 	tmp=$(mktemp -d)
 	if ! GIT_TERMINAL_PROMPT=0 git clone --quiet "$url" "$tmp/up"; then

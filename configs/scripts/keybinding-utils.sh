@@ -1,26 +1,18 @@
 #!/bin/bash
-# Keybinding Utilities
-# Parses keybindings.toml with user override support
-# Generates i3 config bindings and help text
-#
-# Note: Do NOT set shell options here — this file is sourced by setup/update scripts.
+# Parse keybindings.toml with user overrides and generate i3 bindings.
+# Do NOT set shell options here — this file is sourced by setup/update scripts.
 
-# Keybinding file locations (require UP_ROOT)
 BASE_KEYBINDINGS="${UP_ROOT:-/usr/local/share/up}/configs/keybindings.toml"
 USER_OVERRIDES="${HOME:-/root}/.config/up/keybindings-overrides.toml"
 
-# Get merged keybinding content (base + user overrides)
-# User overrides take precedence over base config
 get_merged_keybindings() {
     if [ ! -f "$BASE_KEYBINDINGS" ]; then
         echo "# ERROR: Base keybindings file not found: $BASE_KEYBINDINGS"
         return 1
     fi
-    
-    # Start with base config
+
     cat "$BASE_KEYBINDINGS"
-    
-    # Append user overrides if file exists
+
     if [ -f "$USER_OVERRIDES" ]; then
         echo ""
         echo "# === USER OVERRIDES ==="
@@ -29,8 +21,6 @@ get_merged_keybindings() {
     fi
 }
 
-# Get a variable value from keybindings config
-# Usage: get_kb_var "mod"
 get_kb_var() {
     local var_name="$1"
     get_merged_keybindings | awk -v var="$var_name" '
@@ -45,24 +35,19 @@ get_kb_var() {
     '
 }
 
-# Generate i3 keybindings from TOML config
-# Outputs bindsym lines for i3 config
-# Usage: generate_i3_keybindings [section_filter]
 generate_i3_keybindings() {
     local filter="${1:-}"
-    
+
     if [ ! -f "$BASE_KEYBINDINGS" ]; then
         echo "# ERROR: Keybindings file not found"
         return 1
     fi
-    
-    # Get variables
+
     local mod=$(get_kb_var "mod")
     local term=$(get_kb_var "term")
     local menu=$(get_kb_var "menu")
     local browser=$(get_kb_var "browser")
 
-    # Default mod if missing from config
     [ -n "$mod" ] || mod="Mod4"
     
     get_merged_keybindings | awk -v mod="$mod" -v term="$term" -v menu="$menu" -v browser="$browser" -v filter="$filter" '
@@ -222,18 +207,14 @@ generate_i3_keybindings() {
     }
 }
 
-# Generate help text for keybindings
-# Usage: generate_help_text [format]
-# format: "plain" (default), "rofi", "markdown"
 generate_help_text() {
     local format="${1:-plain}"
-    
+
     if [ ! -f "$BASE_KEYBINDINGS" ]; then
         echo "Keybindings file not found"
         return 1
     fi
-    
-    # Section titles and emojis
+
     declare -A titles
     titles[basic]="Basic Keybindings"
     titles[media]="Media Keys"
@@ -344,14 +325,10 @@ show_rofi_keybindings() {
     exec "${UPQUICK_BIN:-upquick}" --menu keys
 }
 
-# Show full keybindings in terminal
 show_terminal_keybindings() {
     generate_help_text "plain" | less -R
 }
 
-# Write generated keybindings to the user's i3 config include file.
-# Usage: write_i3_keybindings_file [output_path]
-# Default output: $HOME/.config/i3/keybindings.conf
 write_i3_keybindings_file() {
     local out="${1:-$HOME/.config/i3/keybindings.conf}"
     local tmp
@@ -376,7 +353,6 @@ write_i3_keybindings_file() {
     return 0
 }
 
-# Export functions
 export -f get_merged_keybindings
 export -f get_kb_var
 export -f generate_i3_keybindings

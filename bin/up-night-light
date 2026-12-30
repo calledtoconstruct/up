@@ -6,14 +6,6 @@ STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/up"
 STATE_FILE="$STATE_DIR/night-light"
 TEMP_ON=3500
 
-notify() {
-    local title="$1"
-    local message="$2"
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send "$title" "$message" -u normal 2>/dev/null || true
-    fi
-}
-
 saved_state() {
     if [ -f "$STATE_FILE" ] && grep -qx 'on' "$STATE_FILE"; then
         printf 'on\n'
@@ -25,13 +17,6 @@ saved_state() {
 save_state() {
     mkdir -p "$STATE_DIR"
     printf '%s\n' "$1" >"$STATE_FILE"
-}
-
-need_redshift() {
-    if ! command -v redshift >/dev/null 2>&1; then
-        echo "Error: redshift not available" >&2
-        exit 1
-    fi
 }
 
 # Virtio ignores the RandR gamma ramp, so those displays also get a warm tint.
@@ -55,30 +40,25 @@ tint() {
     if ! virtio_display; then
         return 0
     fi
-    if command -v up-night-light-tint >/dev/null 2>&1; then
-        up-night-light-tint "$1" || true
-    fi
+    up-night-light-tint "$1" || true
 }
 
 turn_on() {
-    need_redshift
     redshift -P -O "$TEMP_ON" >/dev/null
     tint --on
     save_state on
-    notify "Night Light" "On"
+    notify-send "Night Light" "On" -u normal
 }
 
 turn_off() {
-    need_redshift
-    redshift -x >/dev/null 2>&1 || true
+    redshift -x >/dev/null || true
     tint --off
     save_state off
-    notify "Night Light" "Off"
+    notify-send "Night Light" "Off" -u normal
 }
 
 restore() {
     if [ "$(saved_state)" = "on" ]; then
-        need_redshift
         redshift -P -O "$TEMP_ON" >/dev/null
         tint --on
     fi

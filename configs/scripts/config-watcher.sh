@@ -38,12 +38,6 @@ main() {
     # polybar/picom for no user-visible change. External edits while the
     # session is up still go through inotify below.
 
-    if ! command -v inotifywait >/dev/null 2>&1; then
-        echo "inotifywait not found; initial sync enqueued, live watch disabled"
-        echo "Install inotify-tools for live config updates"
-        exit 0
-    fi
-
     echo "Watching $CONFIG_FILE (suppress+hash guarded)..."
     last_run=0
     inotifywait -m -e modify,close_write,moved_to,create --format '%f' "$CONFIG_DIR" \

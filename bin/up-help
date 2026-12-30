@@ -1,11 +1,8 @@
 #!/bin/bash
-# Up Linux Help System
-# Provides searchable help for common tasks and keybindings
-# Reads keybindings from centralized keybindings.toml
+# Help for common tasks and keybindings.
 
 set -euo pipefail
 
-# Get UP_ROOT
 UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 if [ ! -f "$UP_ROOT/configs/scripts/up-dmenu.sh" ]; then
     UP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,12 +10,10 @@ fi
 # shellcheck source=../configs/scripts/up-dmenu.sh
 source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 
-# Source keybinding utilities if available
 if [ -f "$UP_ROOT/configs/scripts/keybinding-utils.sh" ]; then
     source "$UP_ROOT/configs/scripts/keybinding-utils.sh"
 fi
 
-# Help topics (non-keybinding topics)
 declare -A HELP_TOPICS
 
 HELP_TOPICS["themes"]="
@@ -190,10 +185,10 @@ show_help() {
 
 show_help_page() {
     local topic="${1:-}"
-    if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
+    if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ]; then
         exec alacritty --class up-help -e "$0" "$topic"
     fi
-    if [ -t 1 ] && command -v less >/dev/null 2>&1; then
+    if [ -t 1 ]; then
         show_help "$topic" | less -R
     else
         show_help "$topic"

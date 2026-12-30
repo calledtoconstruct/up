@@ -12,14 +12,6 @@ home="/home/$user"
 dest="/usr/local/share/up-plugins"
 url="https://github.com/calledtoconstruct/up-plugins.git"
 
-if ! command -v git >/dev/null 2>&1; then
-	echo "git is required to install default plugins" >&2
-	exit 1
-fi
-if ! command -v python3 >/dev/null 2>&1; then
-	pacman -S --noconfirm --needed python
-fi
-
 if [ -d "$dest/.git" ]; then
 	git -C "$dest" pull --ff-only
 else

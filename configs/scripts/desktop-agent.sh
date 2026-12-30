@@ -92,10 +92,7 @@ trap '' HUP
 
 log "agent start pid=$$ UP_ROOT=$UP_ROOT DISPLAY=${DISPLAY:-} HOME=${HOME:-}"
 
-have_cmd() { command -v "$1" >/dev/null 2>&1; }
-
 wait_for_i3_ipc() {
-    have_cmd i3-msg || return 0
     [ -n "${DISPLAY:-}" ] || return 0
     local i
     for ((i = 1; i <= 30; i++)); do
@@ -106,7 +103,6 @@ wait_for_i3_ipc() {
 }
 
 reload_i3() {
-    have_cmd i3-msg || return 0
     [ -n "${DISPLAY:-}" ] || return 0
     i3-msg reload >/dev/null 2>&1 || true
     wait_for_i3_ipc
@@ -156,7 +152,6 @@ restart_polybar() {
 }
 
 restart_picom() {
-    have_cmd picom || return 0
     pkill -u "${UID:-$(id -u)}" -x picom 2>/dev/null || true
     sleep 0.2
     picom --daemon --config "$HOME/.config/picom/config" >>"$LOG" 2>&1 || true
@@ -551,32 +546,13 @@ startup_once() {
 
 startup_once || log "startup_once failed (continuing)"
 
-# Prefer inotify; fall back to poll
-use_inotify=false
-if have_cmd inotifywait; then
-    use_inotify=true
-fi
+log "watching queue with inotify: $QUEUE_DIR"
+while coalesce_and_run; do :; done
 
-if [ "$use_inotify" = true ]; then
-    log "watching queue with inotify: $QUEUE_DIR"
-    # Process anything already queued
-    while coalesce_and_run; do :; done
-
-    inotifywait -m -e close_write,moved_to,create --format '%f' "$QUEUE_DIR" 2>>"$LOG" \
-        | while read -r _file; do
-            # Debounce burst of enqueues
-            debounce_ms "$DEBOUNCE_MS"
-            while coalesce_and_run; do
-                debounce_ms 50
-            done
-        done
-else
-    log "inotifywait missing; polling queue every 0.5s"
-    while true; do
-        if coalesce_and_run; then
+inotifywait -m -e close_write,moved_to,create --format '%f' "$QUEUE_DIR" 2>>"$LOG" \
+    | while read -r _file; do
+        debounce_ms "$DEBOUNCE_MS"
+        while coalesce_and_run; do
             debounce_ms 50
-            continue
-        fi
-        sleep 0.5
+        done
     done
-fi

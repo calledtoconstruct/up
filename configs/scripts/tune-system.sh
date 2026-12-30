@@ -42,7 +42,7 @@ if [ -f "$grub_default" ]; then
     log "→ GRUB timeout=2 (menu kept)"
 fi
 
-if [ "$grub_changed" = true ] && [ -f /boot/grub/grub.cfg ] && command -v grub-mkconfig >/dev/null 2>&1; then
+if [ "$grub_changed" = true ] && [ -f /boot/grub/grub.cfg ]; then
     grub-mkconfig -o /boot/grub/grub.cfg >/dev/null 2>&1 || \
         log "⚠ grub-mkconfig failed; reboot will use previous grub.cfg until it is regenerated"
 fi
@@ -106,8 +106,8 @@ EOF
     log "→ sysctl: disk-swap reclaim (swappiness=10)"
 fi
 
-if [ -d /proc/sys ] && command -v sysctl >/dev/null 2>&1; then
-    sysctl --system >/dev/null 2>&1 || true
+if [ -d /proc/sys ]; then
+    sysctl --system >/dev/null || true
 fi
 
 exit 0

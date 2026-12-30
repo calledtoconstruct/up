@@ -75,10 +75,6 @@ CURATED_FONTS=(
 # True if fontconfig can resolve the family (exact or as a match that keeps the name).
 font_available() {
     local font="$1"
-    if ! command -v fc-list >/dev/null 2>&1; then
-        return 1
-    fi
-    # Exact family present
     if fc-list : family 2>/dev/null | awk -F',' '{for(i=1;i<=NF;i++){gsub(/^ +| +$/,"",$i); print $i}}' \
         | grep -Fxq -- "$font"; then
         return 0
@@ -88,12 +84,10 @@ font_available() {
         return 0
     fi
     # fc-match fallback: accept only if match still looks like the request
-    if command -v fc-match >/dev/null 2>&1; then
-        local matched
-        matched=$(fc-match -f '%{family}\n' "$font" 2>/dev/null | head -1 | cut -d',' -f1 | sed 's/^ *//;s/ *$//')
-        if [ -n "$matched" ] && printf '%s' "$matched" | grep -qiF -- "${font%% *}"; then
-            return 0
-        fi
+    local matched
+    matched=$(fc-match -f '%{family}\n' "$font" 2>/dev/null | head -1 | cut -d',' -f1 | sed 's/^ *//;s/ *$//')
+    if [ -n "$matched" ] && printf '%s' "$matched" | grep -qiF -- "${font%% *}"; then
+        return 0
     fi
     return 1
 }
@@ -124,9 +118,6 @@ resolve_family() {
 
 # Discover monospace (and mono-spacing) families installed on the system.
 discover_mono_families() {
-    if ! command -v fc-list >/dev/null 2>&1; then
-        return 0
-    fi
     {
         # spacing=mono (symbolic) and spacing=100 (absolute mono)
         fc-list :spacing=mono family 2>/dev/null || true

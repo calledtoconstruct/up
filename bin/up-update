@@ -21,13 +21,7 @@ _resolve_self() {
             src="$(pwd)/$src"
         fi
     fi
-    if command -v readlink >/dev/null 2>&1; then
-        readlink -f "$src" 2>/dev/null || printf '%s\n' "$src"
-    elif command -v realpath >/dev/null 2>&1; then
-        realpath "$src" 2>/dev/null || printf '%s\n' "$src"
-    else
-        printf '%s\n' "$src"
-    fi
+    readlink -f "$src"
 }
 
 SELF="$(_resolve_self)"

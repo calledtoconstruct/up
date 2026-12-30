@@ -1205,7 +1205,6 @@ for item in data:
 # The picture on a remote desktop stays stale until i3 reloads the outputs.
 refresh_displays() {
     local tries=0 mode num k
-    command -v i3-msg >/dev/null 2>&1 || return 0
     i3-msg restart >/dev/null 2>&1 || return 0
     while [[ "$tries" -lt 30 ]]; do
         if i3-msg -t get_version >/dev/null 2>&1; then
