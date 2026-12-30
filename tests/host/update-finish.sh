@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp=$(mktemp -d)
-trap 'pkill -f "$tmp/upquick" >/dev/null 2>&1 || true; pkill -f "$tmp/clipboard-watch" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+trap 'kill "${bar_pid:-}" >/dev/null 2>&1 || true; pkill -f "$tmp/clipboard-watch" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
 
 fail=0
 ok() { printf 'OK  %s\n' "$1"; }
@@ -32,6 +32,11 @@ source "$finish"
 mkdir -p "$tmp/bin" "$tmp/home/.config/polybar" "$tmp/run"
 cp /bin/sleep "$tmp/upquick"
 chmod +x "$tmp/upquick"
+# Ubuntu's sleep is a coreutils multi-call binary, so argv0 must stay "sleep".
+start_fake_bar() {
+	bash -c 'exec -a sleep "$0" 30' "$tmp/upquick" &
+	bar_pid=$!
+}
 export PATH="$tmp/bin:$PATH"
 export HOME="$tmp/home"
 export XDG_RUNTIME_DIR="$tmp/run"
@@ -69,8 +74,7 @@ EOF
 chmod +x "$tmp/launch.sh" "$tmp/reboot.sh"
 
 # A live bar whose binary was replaced is stale.
-"$tmp/upquick" 30 &
-bar_pid=$!
+start_fake_bar
 sleep 0.1
 rm -f "$tmp/upquick"
 cp /bin/sleep "$tmp/upquick"
@@ -86,13 +90,13 @@ fi
 
 : >"$UP_FINISH_LOG"
 out=$(printf '2\n' | UP_FINISH_REBOOT=0 update_finish)
-if printf '%s\n' "$out" | grep -q 'Restart the bar now' \
-	&& printf '%s\n' "$out" | grep -q 'Restart later'; then
+if grep -q 'Restart the bar now' <<<"$out" \
+	&& grep -q 'Restart later' <<<"$out"; then
 	ok "the finish menu offers restart now and restart later"
 else
 	bad "the finish menu did not offer restart now and later: $out"
 fi
-if printf '%s\n' "$out" | grep -q '\[recommended\]'; then
+if grep -q '\[recommended\]' <<<"$out"; then
 	ok "the finish menu marks the recommended choice"
 else
 	bad "the finish menu did not mark a recommended choice"
@@ -116,8 +120,7 @@ wait "$bar_pid" 2>/dev/null || true
 unset UP_FINISH_PIDS
 
 # Current binary, matching process: nothing to do.
-"$tmp/upquick" 30 &
-bar_pid=$!
+start_fake_bar
 sleep 0.1
 export UP_FINISH_PIDS="$bar_pid"
 if update_finish_bar_stale; then
@@ -128,7 +131,7 @@ fi
 
 : >"$UP_FINISH_LOG"
 out=$(UP_FINISH_REBOOT=0 update_finish)
-if printf '%s\n' "$out" | grep -qi 'no restart'; then
+if grep -qi 'no restart' <<<"$out"; then
 	ok "no action needed is reported"
 else
 	bad "finish did not say that no restart is needed: $out"
@@ -175,8 +178,8 @@ wait "$bar_pid" 2>/dev/null || true
 
 : >"$UP_FINISH_LOG"
 out=$(printf '3\n' | UP_FINISH_REBOOT=1 UP_FINISH_REBOOT_CMD="$tmp/reboot.sh" update_finish)
-if printf '%s\n' "$out" | grep -q 'Reboot now' \
-	&& printf '%s\n' "$out" | grep -q 'Restart later'; then
+if grep -q 'Reboot now' <<<"$out" \
+	&& grep -q 'Restart later' <<<"$out"; then
 	ok "a needed reboot is offered with restart later"
 else
 	bad "reboot menu missing: $out"

@@ -71,10 +71,19 @@ jobs:
                 fi
                 ;;
             esac
-            if bash "$test"; then
+            set +e
+            bash "$test"
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ]; then
               pass=$((pass + 1))
             else
-              echo "FAIL $test"
+              echo "FAIL $test (exit $status)"
+              if [ "$test" = "tests/host/desk.sh" ]; then
+                echo "----- desk.sh trace -----"
+                bash -x "$test" || true
+                echo "----- end desk.sh trace -----"
+              fi
               fail=$((fail + 1))
             fi
           done

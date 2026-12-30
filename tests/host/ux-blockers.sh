@@ -100,7 +100,8 @@ exit 1
 EOF
 chmod +x "$pick_tmp/bin/upquick" "$pick_tmp/bin/rofi"
 cp /bin/sleep "$pick_tmp/upquick"
-"$pick_tmp/upquick" 30 &
+# Ubuntu's sleep is a coreutils multi-call binary, so argv0 must stay "sleep".
+bash -c 'exec -a sleep "$0" 30' "$pick_tmp/upquick" &
 pick_bar=$!
 export PICK_LOG="$pick_tmp/pick.log"
 export PICK_IN="$pick_tmp/pick.in"
