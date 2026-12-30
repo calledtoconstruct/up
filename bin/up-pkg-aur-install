@@ -14,8 +14,30 @@ if ! command -v yay >/dev/null 2>&1; then
     fi
 fi
 
+confirm_aur_install() {
+    local pkg
+    for pkg in "$@"; do
+        echo "=== $pkg PKGBUILD ==="
+        yay -Gp "$pkg" || {
+            echo "Could not show the build for $pkg." >&2
+            exit 1
+        }
+    done
+    if [ ! -t 0 ]; then
+        echo "No terminal to confirm the AUR install." >&2
+        exit 1
+    fi
+    local ans=""
+    read -r -p "Install these AUR packages? [y/N] " ans
+    case "$ans" in
+        [yY]|[yY][eE][sS]) ;;
+        *) echo "Cancelled."; exit 0 ;;
+    esac
+}
+
 if [ $# -gt 0 ]; then
-    exec yay -S --needed --noconfirm "$@"
+    confirm_aur_install "$@"
+    exec yay -S --needed "$@"
 fi
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -49,5 +71,6 @@ if [ ${#pkgs[@]} -eq 0 ] || [ -z "${pkgs[0]:-}" ]; then
 fi
 
 echo "Installing: ${pkgs[*]}"
-yay -S --needed --noconfirm "${pkgs[@]}"
+confirm_aur_install "${pkgs[@]}"
+yay -S --needed "${pkgs[@]}"
 echo "Done."

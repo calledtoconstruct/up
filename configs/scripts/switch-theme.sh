@@ -1441,19 +1441,10 @@ apply_background() {
 apply_lightdm() {
     local theme="$1"
 
-    # Write to theme.conf in conf.d directory
-    # File is owned by root:up with 664 permissions
-    # Users in the 'up' group can write to it without sudo
+    # The greeter config is root-owned. A theme change asks the root helper.
     # lightdm-gtk-greeter reads from /etc/lightdm/lightdm-gtk-greeter.conf.d/*.conf
     local theme_conf="${UP_GREETER_THEME_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf}"
     local greeter_conf="${UP_GREETER_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf}"
-
-    if [ ! -w "$theme_conf" ] && [ ! -w "$greeter_conf" ]; then
-        if [ ! -d /usr/share/backgrounds/up ] || [ ! -w /usr/share/backgrounds/up ]; then
-            echo "→ Cannot update LightDM background (need write to greeter conf or /usr/share/backgrounds/up)"
-            return 0
-        fi
-    fi
 
     # Get GTK theme name (generated or pre-built)
     local gtk_theme_name=$(get_theme_nested "$theme" "gtk" "theme_name")
@@ -1472,7 +1463,7 @@ apply_lightdm() {
     local still
     still=$(login_still_path)
 
-    if [ -w "$theme_conf" ] || [ ! -e "$theme_conf" ]; then
+    if [ -w "$theme_conf" ] || { [ ! -e "$theme_conf" ] && [ -w "$(dirname "$theme_conf")" ]; }; then
         mkdir -p "$(dirname "$theme_conf")" 2>/dev/null || true
         if [ -w "$(dirname "$theme_conf")" ]; then
             cat > "$theme_conf" << EOF
@@ -1484,9 +1475,13 @@ theme-name = $greeter_theme
 background = $still
 EOF
         fi
+        apply_login_background "$greeter_conf"
+    elif command -v up-set-greeter-theme >/dev/null 2>&1; then
+        sudo -n up-set-greeter-theme "$greeter_theme" || true
+    else
+        echo "→ Cannot update LightDM greeter (need the root greeter helper)"
+        return 0
     fi
-
-    apply_login_background "$greeter_conf"
 
     echo "→ Applied theme to LightDM greeter ($still)"
 }

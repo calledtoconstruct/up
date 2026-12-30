@@ -104,6 +104,7 @@ DISK=$(resolve_disk)
 
 rm -rf "${STATE_DIR:?}/"*
 mkdir -p "$STATE_DIR" "$(dirname "$LOG_FILE")"
+chmod 700 "$STATE_DIR"
 echo "=== Up unattended install $(date -Iseconds) ===" > "$LOG_FILE"
 echo "30" > "$STATE_DIR/progress_total.txt"
 echo "0" > "$STATE_DIR/progress_current.txt"
