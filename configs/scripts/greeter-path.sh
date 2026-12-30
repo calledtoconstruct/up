@@ -36,18 +36,35 @@ greeter_source_ok() {
 }
 
 # Copy a wallpaper without following a symlink swapped in after the path check.
-# The destination is replaced, so a symlink left at current.jpg is not written through.
+# The opened file must still sit under an allowed tree, and the destination
+# directory must not be writable by anyone except root.
 greeter_copy_image() {
     local src="${1:-}"
     local dest="${2:-}"
+    local roots
     [ -n "$src" ] && [ -n "$dest" ] || return 1
-    python3 - "$src" "$dest" <<'PY'
+    roots="${UP_GREETER_BACKGROUND_ROOTS:-/usr/local/share/up/configs/backgrounds:/usr/share/backgrounds}"
+    roots="$roots:${UP_GREETER_HOME_ROOT:-/home}"
+    python3 - "$src" "$dest" "$roots" <<'PY'
 import os
 import stat
 import sys
 import tempfile
 
-src, dest = sys.argv[1], sys.argv[2]
+src, dest, roots = sys.argv[1], sys.argv[2], sys.argv[3]
+
+def allowed(path):
+    for root in roots.split(":"):
+        if not root:
+            continue
+        try:
+            root = os.path.realpath(root)
+        except OSError:
+            continue
+        if path == root or path.startswith(root + os.sep):
+            return True
+    return False
+
 try:
     fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
 except OSError:
@@ -56,27 +73,45 @@ try:
     info = os.fstat(fd)
     if not stat.S_ISREG(info.st_mode):
         sys.exit(3)
+    fd_path = os.readlink("/proc/self/fd/%d" % fd)
+    if fd_path.endswith(" (deleted)") or not allowed(fd_path):
+        sys.exit(3)
     magic = os.read(fd, 8)
     if not (magic.startswith(b"\xff\xd8\xff") or magic.startswith(b"\x89PNG")):
         sys.exit(3)
     os.lseek(fd, 0, os.SEEK_SET)
     dest_dir = os.path.dirname(dest) or "."
+    dest_info = os.stat(dest_dir, follow_symlinks=False)
+    if not stat.S_ISDIR(dest_info.st_mode) or dest_info.st_mode & 0o022:
+        sys.exit(3)
     tmp_fd, tmp_path = tempfile.mkstemp(prefix=".current.", dir=dest_dir)
     try:
-        with os.fdopen(tmp_fd, "wb") as out:
-            while True:
-                chunk = os.read(fd, 1024 * 1024)
-                if not chunk:
-                    break
-                out.write(chunk)
-        os.chmod(tmp_path, 0o644)
-        os.replace(tmp_path, dest)
-    except Exception:
+        while True:
+            chunk = os.read(fd, 1024 * 1024)
+            if not chunk:
+                break
+            os.write(tmp_fd, chunk)
+        os.fchmod(tmp_fd, 0o644)
+        if os.geteuid() == 0:
+            os.fchown(tmp_fd, 0, 0)
+        os.close(tmp_fd)
+        tmp_fd = -1
+        check = os.open(tmp_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
+            if not stat.S_ISREG(os.fstat(check).st_mode):
+                sys.exit(3)
+        finally:
+            os.close(check)
+        os.replace(tmp_path, dest)
+        tmp_path = ""
+    finally:
+        if tmp_fd >= 0:
+            os.close(tmp_fd)
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 finally:
     os.close(fd)
 PY
