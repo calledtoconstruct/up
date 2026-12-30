@@ -639,7 +639,7 @@ install_packages_with_fallback() {
     
     # Try batch installation first (faster)
     log_install_progress "  Attempting batch installation..."
-    # shellcheck disable=SC2086 - we want word splitting for package list
+    # shellcheck disable=SC2086
     if run_pacman -S --noconfirm --needed $packages; then
         # Batch succeeded - verify and count with sub-progress updates
         log_install_progress "  Verifying installed packages..."

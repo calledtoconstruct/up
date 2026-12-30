@@ -196,6 +196,15 @@ else
 	bad "up-night-light-tint is missing"
 fi
 
+if ! python3 -c 'import cairo' >/dev/null 2>&1; then
+	echo "night-light: SKIP (python cairo not available)"
+	if [ "$fail" -ne 0 ]; then
+		echo "night-light: FAIL"
+		exit 1
+	fi
+	exit 0
+fi
+
 # A night light multiplies the desktop: black stays black, white loses blue,
 # and the same source pixel gets the same result on every part of the screen.
 # The old wash lifted black 13,20,36 to about 63,39,31.
@@ -537,12 +546,13 @@ live_count() {
 
 wait_live() {
 	local want="$1"
-	local i
-	for i in $(seq 1 40); do
+	local attempt=0
+	while [ "$attempt" -lt 40 ]; do
 		if [ "$(live_count)" -eq "$want" ]; then
 			return 0
 		fi
 		sleep 0.05
+		attempt=$((attempt + 1))
 	done
 	return 1
 }

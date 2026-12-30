@@ -60,20 +60,6 @@ fi
 echo ""
 info "Installing system dependencies..."
 
-DEPENDENCIES=(
-    base-devel
-    curl
-    wget
-    git
-    gmp
-    gmp-devel
-    ncurses
-    xz
-    zlib
-    libffi
-    pkgconf
-)
-
 # Check if we're on Arch
 if [ -f /etc/arch-release ]; then
     # Map generic names to Arch package names
@@ -148,8 +134,96 @@ echo "  - HLS: $([ "$WITH_HLS" = true ] && echo "yes" || echo "no")"
 echo "  - Stack: $([ "$WITH_STACK" = true ] && echo "yes" || echo "no")"
 echo ""
 
-# Download and run the GHCup installer
-curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | sh
+# Download a pinned GHCup binary, verify its SHA256, then install the toolchain.
+# The rolling https://get-ghcup.haskell.org script is not used.
+GHCUP_VERSION="0.2.7.1"
+ghcup_machine=$(uname -m)
+ghcup_bits=$(getconf LONG_BIT 2>/dev/null || echo 64)
+case "$ghcup_machine" in
+    x86_64|amd64)
+        if [ "$ghcup_bits" = "32" ]; then
+            ghcup_asset="i386-linux-ghcup-${GHCUP_VERSION}"
+            ghcup_sha256="d54b4758c0612e6972690ef037c720c69603f094b6e445c43ad30d6d766ab9ed"
+        else
+            ghcup_asset="x86_64-linux-ghcup-${GHCUP_VERSION}"
+            ghcup_sha256="d083ff040b5113d65189f2ee1e86d71ce6561c12d270cddb225a4d788a79d0cc"
+        fi
+        ;;
+    i386|i686)
+        ghcup_asset="i386-linux-ghcup-${GHCUP_VERSION}"
+        ghcup_sha256="d54b4758c0612e6972690ef037c720c69603f094b6e445c43ad30d6d766ab9ed"
+        ;;
+    aarch64|arm64)
+        if [ "$ghcup_bits" = "32" ]; then
+            error "32-bit ARM is not supported by this GHCup pin"
+            exit 1
+        fi
+        ghcup_asset="aarch64-linux-ghcup-${GHCUP_VERSION}"
+        ghcup_sha256="0b0645c5b5008e1ee86b1f4cf416b4439521694ab79dd80e871b7fc7affd9c76"
+        ;;
+    *)
+        error "Unsupported architecture for the pinned GHCup binary: $ghcup_machine"
+        exit 1
+        ;;
+esac
+
+ghcup_tmp=$(mktemp -d)
+trap 'rm -rf "$ghcup_tmp"' EXIT
+ghcup_url="https://downloads.haskell.org/~ghcup/${GHCUP_VERSION}/${ghcup_asset}"
+info "Downloading GHCup ${GHCUP_VERSION}..."
+curl --proto '=https' --tlsv1.2 -sSfL "$ghcup_url" -o "$ghcup_tmp/ghcup"
+printf '%s  %s\n' "$ghcup_sha256" "$ghcup_tmp/ghcup" | sha256sum -c -
+chmod +x "$ghcup_tmp/ghcup"
+
+if [ "${GHCUP_USE_XDG_DIRS}" != "0" ]; then
+    ghcup_dir="${XDG_DATA_HOME:-$HOME/.local/share}/ghcup"
+    ghcup_bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
+else
+    ghcup_dir="$HOME/.ghcup"
+    ghcup_bin="$HOME/.ghcup/bin"
+fi
+mkdir -p "$ghcup_bin" "$ghcup_dir"
+install -m 755 "$ghcup_tmp/ghcup" "$ghcup_bin/ghcup"
+
+cat >"$ghcup_dir/env" <<EOF
+case ":\$PATH:" in
+    *:"$ghcup_bin":*)
+        ;;
+    *)
+        export PATH="$ghcup_bin:\$PATH"
+        ;;
+esac
+case ":\$PATH:" in
+    *:"\$HOME/.cabal/bin":*)
+        ;;
+    *)
+        export PATH="\$HOME/.cabal/bin:\$PATH"
+        ;;
+esac
+EOF
+# shellcheck source=/dev/null
+source "$ghcup_dir/env"
+
+if [ "${BOOTSTRAP_HASKELL_ADJUST_BASHRC}" = 1 ]; then
+    bashrc="$HOME/.bashrc"
+    touch "$bashrc"
+    if ! grep -Fq '# ghcup-env' "$bashrc"; then
+        printf '\n[ -f "%s/env" ] && . "%s/env" # ghcup-env\n' "$ghcup_dir" "$ghcup_dir" >>"$bashrc"
+    fi
+fi
+
+info "Installing GHC ${BOOTSTRAP_HASKELL_GHC_VERSION}..."
+"$ghcup_bin/ghcup" install ghc "$BOOTSTRAP_HASKELL_GHC_VERSION" --set
+info "Installing Cabal ${BOOTSTRAP_HASKELL_CABAL_VERSION}..."
+"$ghcup_bin/ghcup" install cabal "$BOOTSTRAP_HASKELL_CABAL_VERSION" --set
+if [ "$WITH_HLS" = true ]; then
+    info "Installing HLS ${BOOTSTRAP_HASKELL_HLS_VERSION}..."
+    "$ghcup_bin/ghcup" install hls "$BOOTSTRAP_HASKELL_HLS_VERSION" --set
+fi
+if [ "$WITH_STACK" = true ]; then
+    info "Installing Stack ${BOOTSTRAP_HASKELL_STACK_VERSION}..."
+    "$ghcup_bin/ghcup" install stack "$BOOTSTRAP_HASKELL_STACK_VERSION" --set
+fi
 
 # Source the new PATH
 if [ -f "$HOME/.ghcup/env" ]; then

@@ -2,11 +2,52 @@
 # Print the installed Up Linux version, or show it on the desktop.
 set -euo pipefail
 
+usage() {
+    cat <<'EOF'
+Usage: up-version [--notify]
+Print the installed Up Linux version.
+
+Options:
+  --notify    Also show the version as a desktop notification
+  --help      Show this help
+EOF
+}
+
+notify=0
+case "${1:-}" in
+    "")
+        ;;
+    --notify)
+        notify=1
+        ;;
+    --help|-h)
+        usage
+        exit 0
+        ;;
+    *)
+        echo "Unknown option: $1" >&2
+        usage >&2
+        exit 1
+        ;;
+esac
+
+if [ "$#" -gt 1 ]; then
+    echo "Unknown option: $2" >&2
+    usage >&2
+    exit 1
+fi
+
 root="${UP_ROOT:-/usr/local/share/up}"
-version=$(tr -d '[:space:]' < "$root/version")
+version_file="$root/version"
+if [ ! -f "$version_file" ]; then
+    echo "version file not found at $version_file" >&2
+    exit 1
+fi
+
+version=$(tr -d '[:space:]' < "$version_file")
 [ -n "$version" ] || exit 1
 
-if [ "${1:-}" = "--notify" ]; then
+if [ "$notify" = 1 ]; then
     if command -v notify-send >/dev/null 2>&1; then
         notify-send "Up Linux" "$version" 2>/dev/null || true
     fi

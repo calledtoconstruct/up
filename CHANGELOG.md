@@ -1,0 +1,106 @@
+# Changelog
+
+All notable changes to Up Linux are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.6.8] - 2026-12-30
+
+### Added
+
+- `up-version` prints the installed Up Linux version. `--notify` also shows it on the desktop.
+- Setup lists Version, including the UpQuick Setup menu.
+- Host tests run in GitHub Actions on pull requests and pushes to `main`.
+- `CHANGELOG.md`.
+- MIT `LICENSE` and a `NOTICE` file for Omarchy-adapted files.
+
+### Fixed
+
+- `up-version --help` prints usage, unknown arguments exit non-zero, and a missing version file reports `version file not found at <path>`.
+- Host tests look for UpQuick and up-pkgs beside the Up tree, with `UPQUICK_ROOT` and `UP_PKGS_ROOT` overrides.
+- The GHCup installer downloads pinned GHCup 0.2.7.1, checks its SHA256, then installs the toolchain.
+- `configs/polybar/launch.sh` and `bin/up-crash-watch` use `set -euo pipefail`.
+- Docs and the crash-diagnosis skill name `up-version`.
+
+### Changed
+
+- Installed VM tests boot with the QEMU display the host has (#7).
+
+## [0.6.7] - 2026-12-30
+
+- Printers, scanners, media codecs, snapshots before updates, and fingerprint unlock are installed.
+- Updates use the signed up-pkgs repository.
+- Night light, clipboard history, and automatic GPU drivers are included.
+- Logout, reboot, and poweroff ask for confirmation.
+- The UpQuick package is 0.6.7-1.
+
+## [0.6.6] - 2026-12-25
+
+- Night light tints virtio displays evenly.
+- The UpQuick package is 0.6.6-1.
+
+## [0.6.5] - 2026-12-25
+
+- Printers, scanners, media codecs, snapshots, fingerprint unlock, signed up-pkgs updates, night light, clipboard history, and automatic GPU drivers.
+- The UpQuick package is 0.6.5-1.
+
+## [0.6.4] - 2026-12-21
+
+- Card choices stay until the command succeeds.
+- The lid action is applied to logind without a password.
+- The UpQuick package is 0.6.4-1.
+
+## [0.6.3] - 2026-12-19
+
+- The Displays sheet groups arrangement, position, scale, and workspace numbering.
+- A mirrored picture keeps one bar and one desk of 10 workspaces.
+- Super+E opens workspace edit.
+- The UpQuick package is 0.6.3-1.
+
+## [0.6.2] - 2026-12-19
+
+- The login screen keeps an Up still.
+- Separate and Single share one workspace pool.
+- Display covers layout, scale, and a 12-second Keep or Revert.
+- The UpQuick package is 0.6.2-1.
+
+## [0.6.1] - 2026-12-18
+
+- Display covers workspace layout, interface scale, and monitor placement.
+- The UpQuick package is 0.6.1-1.
+
+## [0.6.0] - 2026-12-18
+
+- The bar has Display and Bluetooth cards.
+- The installed image drops the compiler toolchain and unused packages.
+- The UpQuick package is 0.6.0-1.
+
+## [0.5.2] - 2026-12-17
+
+- Select opens the current mode's background pictures.
+- The UpQuick package is 0.5.2-1.
+
+## [0.5.1] - 2026-12-17
+
+- The menu follows the desktop theme, takes the keyboard, and starts its actions.
+- The UpQuick package is 0.5.1-1.
+
+## [0.5.0] - 2026-12-17
+
+- The menu is an Up Quick plugin.
+- The UpQuick package is 0.5.0-1.
+
+## [0.4.0] - 2026-12-16
+
+- Setup opens a plugin store, and a new install takes default plugins from calledtoconstruct/up-plugins.
+- The Go menu is a plugin. Super+Space opens it. Super+Alt+Space opens Apps.
+- The ISO starts the guided installer.
+
+## [0.3.0] - 2026-12-16
+
+- The session bar is UpQuick.
+- The theme switcher writes `~/.config/upquick/theme.json`.
+
+## [0.2.0-dev] - 2026-12-16
+
+- First public cloud image with the UpQuick session bar.

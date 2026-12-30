@@ -57,8 +57,9 @@ else
 	bad "system-menu.sh does not open Snapshots"
 fi
 
-menu_js="/home/joseph/code/upquick/plugins/menu/main.js"
-req_cc="/home/joseph/code/upquick/src/data/requests.cc"
+upquick_root="${UPQUICK_ROOT:-$ROOT/../upquick}"
+menu_js="$upquick_root/plugins/menu/main.js"
+req_cc="$upquick_root/src/data/requests.cc"
 if grep -F 'Snapshots' "$menu_js" >/dev/null && grep -F 'timeshift-gtk' "$req_cc" >/dev/null; then
 	ok "UpQuick Setup opens Snapshots"
 else
