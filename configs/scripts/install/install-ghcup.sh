@@ -134,110 +134,20 @@ echo "  - HLS: $([ "$WITH_HLS" = true ] && echo "yes" || echo "no")"
 echo "  - Stack: $([ "$WITH_STACK" = true ] && echo "yes" || echo "no")"
 echo ""
 
-# Download a pinned GHCup binary, verify its SHA256, then install the toolchain.
-# The rolling https://get-ghcup.haskell.org script is not used.
-GHCUP_VERSION="0.2.7.1"
-ghcup_machine=$(uname -m)
-ghcup_bits=$(getconf LONG_BIT 2>/dev/null || echo 64)
-case "$ghcup_machine" in
-    x86_64|amd64)
-        if [ "$ghcup_bits" = "32" ]; then
-            ghcup_asset="i386-linux-ghcup-${GHCUP_VERSION}"
-            ghcup_sha256="d54b4758c0612e6972690ef037c720c69603f094b6e445c43ad30d6d766ab9ed"
-        else
-            ghcup_asset="x86_64-linux-ghcup-${GHCUP_VERSION}"
-            ghcup_sha256="d083ff040b5113d65189f2ee1e86d71ce6561c12d270cddb225a4d788a79d0cc"
-        fi
-        ;;
-    i386|i686)
-        ghcup_asset="i386-linux-ghcup-${GHCUP_VERSION}"
-        ghcup_sha256="d54b4758c0612e6972690ef037c720c69603f094b6e445c43ad30d6d766ab9ed"
-        ;;
-    aarch64|arm64)
-        if [ "$ghcup_bits" = "32" ]; then
-            error "32-bit ARM is not supported by this GHCup pin"
-            exit 1
-        fi
-        ghcup_asset="aarch64-linux-ghcup-${GHCUP_VERSION}"
-        ghcup_sha256="0b0645c5b5008e1ee86b1f4cf416b4439521694ab79dd80e871b7fc7affd9c76"
-        ;;
-    *)
-        error "Unsupported architecture for the pinned GHCup binary: $ghcup_machine"
-        exit 1
-        ;;
-esac
-
+# The bootstrap URL is rolling, so the download is pinned by SHA256.
+ghcup_bootstrap_sha256="56c0e0387dd6e3dfddd14f00ac7cdb8e40c68a0a5abc96c8190d7d8d0b77b282"
 ghcup_tmp=$(mktemp -d)
 trap 'rm -rf "$ghcup_tmp"' EXIT
-ghcup_url="https://downloads.haskell.org/~ghcup/${GHCUP_VERSION}/${ghcup_asset}"
-info "Downloading GHCup ${GHCUP_VERSION}..."
-curl --proto '=https' --tlsv1.2 -sSfL "$ghcup_url" -o "$ghcup_tmp/ghcup"
-printf '%s  %s\n' "$ghcup_sha256" "$ghcup_tmp/ghcup" | sha256sum -c -
-chmod +x "$ghcup_tmp/ghcup"
+info "Downloading the GHCup bootstrap script..."
+curl --proto '=https' --tlsv1.2 -sSfL https://www.haskell.org/ghcup/sh/bootstrap-haskell -o "$ghcup_tmp/bootstrap-haskell"
+printf '%s  %s\n' "$ghcup_bootstrap_sha256" "$ghcup_tmp/bootstrap-haskell" | sha256sum -c -
+sh "$ghcup_tmp/bootstrap-haskell"
 
-if [ "${GHCUP_USE_XDG_DIRS}" != "0" ]; then
-    ghcup_dir="${XDG_DATA_HOME:-$HOME/.local/share}/ghcup"
-    ghcup_bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
-else
-    ghcup_dir="$HOME/.ghcup"
-    ghcup_bin="$HOME/.ghcup/bin"
-fi
-mkdir -p "$ghcup_bin" "$ghcup_dir"
-install -m 755 "$ghcup_tmp/ghcup" "$ghcup_bin/ghcup"
-
-cat >"$ghcup_dir/env" <<EOF
-case ":\$PATH:" in
-    *:"$ghcup_bin":*)
-        ;;
-    *)
-        export PATH="$ghcup_bin:\$PATH"
-        ;;
-esac
-case ":\$PATH:" in
-    *:"\$HOME/.cabal/bin":*)
-        ;;
-    *)
-        export PATH="\$HOME/.cabal/bin:\$PATH"
-        ;;
-esac
-EOF
-# shellcheck source=/dev/null
-source "$ghcup_dir/env"
-
-append_ghcup_env() {
-    local rc="$1"
-    mkdir -p "$(dirname "$rc")"
-    touch "$rc"
-    if ! grep -Fq '# ghcup-env' "$rc"; then
-        printf '\n[ -f "%s/env" ] && . "%s/env" # ghcup-env\n' "$ghcup_dir" "$ghcup_dir" >>"$rc"
-    fi
-}
-
-if [ "${BOOTSTRAP_HASKELL_ADJUST_BASHRC}" = 1 ]; then
-    # Cover the desktop zsh login and an interactive or login bash session.
-    # Login bash reads ~/.bash_profile when it exists, and that file usually
-    # sources ~/.bashrc rather than ~/.profile.
-    append_ghcup_env "${ZDOTDIR:-$HOME}/.zshrc"
-    append_ghcup_env "$HOME/.bashrc"
-    append_ghcup_env "$HOME/.profile"
-    if [ -f "$HOME/.bash_profile" ]; then
-        append_ghcup_env "$HOME/.bash_profile"
-    elif [ -f "$HOME/.bash_login" ]; then
-        append_ghcup_env "$HOME/.bash_login"
-    fi
-fi
-
-info "Installing GHC ${BOOTSTRAP_HASKELL_GHC_VERSION}..."
-"$ghcup_bin/ghcup" install ghc "$BOOTSTRAP_HASKELL_GHC_VERSION" --set
-info "Installing Cabal ${BOOTSTRAP_HASKELL_CABAL_VERSION}..."
-"$ghcup_bin/ghcup" install cabal "$BOOTSTRAP_HASKELL_CABAL_VERSION" --set
-if [ "$WITH_HLS" = true ]; then
-    info "Installing HLS ${BOOTSTRAP_HASKELL_HLS_VERSION}..."
-    "$ghcup_bin/ghcup" install hls "$BOOTSTRAP_HASKELL_HLS_VERSION" --set
-fi
-if [ "$WITH_STACK" = true ]; then
-    info "Installing Stack ${BOOTSTRAP_HASKELL_STACK_VERSION}..."
-    "$ghcup_bin/ghcup" install stack "$BOOTSTRAP_HASKELL_STACK_VERSION" --set
+# ghcup writes the PATH hook for $SHELL. Up's desktop shell is zsh.
+zshrc="${ZDOTDIR:-$HOME}/.zshrc"
+touch "$zshrc"
+if ! grep -Fq '# ghcup-env' "$zshrc"; then
+    printf '\n[ -f "$HOME/.ghcup/env" ] && . "$HOME/.ghcup/env" # ghcup-env\n' >>"$zshrc"
 fi
 
 # Source the new PATH
