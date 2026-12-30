@@ -10,10 +10,10 @@ They wipe the selected disk.
 ## Host packages
 
 ```bash
-sudo pacman -S --needed qemu-full edk2-ovmf python curl libarchive openssh
+sudo pacman -S --needed qemu-base qemu-hw-display-virtio-vga edk2-ovmf python curl libarchive openssh
 ```
 
-KVM must be available (`/dev/kvm`).
+KVM must be available (`/dev/kvm`). Installed-disk boots use `virtio-vga-gl` and `egl-headless` when those QEMU modules are present. Otherwise the runner uses `virtio-vga` and `-display none`. The guest session already forces software GL.
 
 ## Run the case
 
@@ -83,8 +83,9 @@ Useful flags:
    - **apps** — open Alacritty, Firefox, Thunar, nvim, btop; move windows
      between workspaces; toggle split / layout orientation; fullscreen
      on and off; then power off.
-   Alacritty needs GL; the guest session sets `LIBGL_ALWAYS_SOFTWARE=1`
-   and installed boots use `virtio-vga-gl` + `egl-headless`.
+   Alacritty needs GL; the guest session sets `LIBGL_ALWAYS_SOFTWARE=1`.
+   Installed boots use `virtio-vga-gl` + `egl-headless` when QEMU has
+   those modules, and `virtio-vga` with `-display none` otherwise.
 7. Writes `tests/vm/reports/uefi-virtio.json` and `latest.txt`.
 
 ## Up Linux releases
