@@ -1,0 +1,14 @@
+#!/bin/bash
+# Print the installed Up Linux version, or show it on the desktop.
+set -euo pipefail
+
+root="${UP_ROOT:-/usr/local/share/up}"
+version=$(tr -d '[:space:]' < "$root/version")
+[ -n "$version" ] || exit 1
+
+if [ "${1:-}" = "--notify" ]; then
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send "Up Linux" "$version"
+    fi
+fi
+printf '%s\n' "$version"
