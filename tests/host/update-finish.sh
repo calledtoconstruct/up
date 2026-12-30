@@ -30,11 +30,11 @@ fi
 source "$finish"
 
 mkdir -p "$tmp/bin" "$tmp/home/.config/polybar" "$tmp/run"
-cp /bin/sleep "$tmp/upquick"
+# A renamed copy of sleep exits on Ubuntu: that coreutils picks the tool from the file name.
+cp /bin/bash "$tmp/upquick"
 chmod +x "$tmp/upquick"
-# Ubuntu's sleep is a coreutils multi-call binary, so argv0 must stay "sleep".
 start_fake_bar() {
-	bash -c 'exec -a sleep "$0" 30' "$tmp/upquick" &
+	"$tmp/upquick" -c 'while :; do sleep 30; done' &
 	bar_pid=$!
 }
 export PATH="$tmp/bin:$PATH"
@@ -77,7 +77,7 @@ chmod +x "$tmp/launch.sh" "$tmp/reboot.sh"
 start_fake_bar
 sleep 0.1
 rm -f "$tmp/upquick"
-cp /bin/sleep "$tmp/upquick"
+cp /bin/bash "$tmp/upquick"
 chmod +x "$tmp/upquick"
 export UP_FINISH_PIDS="$bar_pid"
 export UP_FINISH_BIN="$tmp/upquick"
