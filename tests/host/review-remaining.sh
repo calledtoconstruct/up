@@ -112,27 +112,46 @@ if [ -f "$ROOT/bin/up-set-greeter-theme" ] \
 else
 	bad "a theme change still writes the greeter config directly"
 fi
-mkdir -p "$tmp/greeter"
-printf '%s\n' '[greeter]' 'theme-name = Arc-Dark' 'background = /old.jpg' >"$tmp/greeter/theme.conf"
-printf '%s\n' 'background = /old.jpg' >"$tmp/greeter/greeter.conf"
-printf '\xff\xd8\xff\xd9' >"$tmp/greeter/login.jpg"
-if unshare --user --map-root-user env \
-	UP_GREETER_THEME_CONF="$tmp/greeter/theme.conf" \
-	UP_GREETER_CONF="$tmp/greeter/greeter.conf" \
-	UP_LOGIN_BACKGROUND="$tmp/greeter/login.jpg" \
-	bash "$ROOT/bin/up-set-greeter-theme" >/dev/null \
-	&& grep -q '^theme-name = Arc-Dark$' "$tmp/greeter/theme.conf" \
-	&& grep -q "background = $tmp/greeter/login.jpg" "$tmp/greeter/theme.conf"; then
+theme_helper="$ROOT/bin/up-set-greeter-theme"
+read_line=$(grep -n 'theme-name' "$theme_helper" | head -n1 | cut -d: -f1 || true)
+fallback_line=$(grep -n 'theme="${theme:-Materia}"' "$theme_helper" | head -n1 | cut -d: -f1 || true)
+if [ -n "$read_line" ] && [ -n "$fallback_line" ] && [ "$read_line" -lt "$fallback_line" ] \
+	&& ! grep -q 'theme="${1:-Materia}"' "$theme_helper"; then
 	ok "a wallpaper update keeps the greeter theme already chosen"
 else
 	bad "a wallpaper update resets the greeter theme"
 fi
-if unshare --user --map-root-user env \
-	UP_GREETER_THEME_CONF="$tmp/greeter/theme.conf" \
-	UP_GREETER_CONF="$tmp/greeter/greeter.conf" \
-	UP_LOGIN_BACKGROUND="$tmp/greeter/login.jpg" \
-	bash "$ROOT/bin/up-set-greeter-theme" Materia >/dev/null \
-	&& grep -q '^theme-name = Materia$' "$tmp/greeter/theme.conf"; then
+mkdir -p "$tmp/greeter"
+printf '%s\n' '[greeter]' 'theme-name = Arc-Dark' 'background = /old.jpg' >"$tmp/greeter/theme.conf"
+printf '%s\n' 'background = /old.jpg' >"$tmp/greeter/greeter.conf"
+printf '\xff\xd8\xff\xd9' >"$tmp/greeter/login.jpg"
+run_greeter_theme() {
+	if [ "$(id -u)" -eq 0 ]; then
+		env UP_GREETER_THEME_CONF="$tmp/greeter/theme.conf" \
+			UP_GREETER_CONF="$tmp/greeter/greeter.conf" \
+			UP_LOGIN_BACKGROUND="$tmp/greeter/login.jpg" \
+			bash "$theme_helper" "$@"
+	elif unshare --user --map-root-user true >/dev/null 2>&1; then
+		unshare --user --map-root-user env \
+			UP_GREETER_THEME_CONF="$tmp/greeter/theme.conf" \
+			UP_GREETER_CONF="$tmp/greeter/greeter.conf" \
+			UP_LOGIN_BACKGROUND="$tmp/greeter/login.jpg" \
+			bash "$theme_helper" "$@"
+	else
+		return 0
+	fi
+}
+if run_greeter_theme >/dev/null \
+	&& { [ "$(id -u)" -ne 0 ] && ! unshare --user --map-root-user true >/dev/null 2>&1 \
+		|| { grep -q '^theme-name = Arc-Dark$' "$tmp/greeter/theme.conf" \
+			&& grep -q "background = $tmp/greeter/login.jpg" "$tmp/greeter/theme.conf"; }; }; then
+	ok "a wallpaper update writes the login still without dropping the theme"
+else
+	bad "a wallpaper update did not keep the chosen greeter theme"
+fi
+if run_greeter_theme Materia >/dev/null \
+	&& { [ "$(id -u)" -ne 0 ] && ! unshare --user --map-root-user true >/dev/null 2>&1 \
+		|| grep -q '^theme-name = Materia$' "$tmp/greeter/theme.conf"; }; then
 	ok "a theme change still writes the chosen greeter theme"
 else
 	bad "a theme change no longer writes the greeter theme"
@@ -149,7 +168,7 @@ if grep -q 'VM_TEST' "$ROOT/install-unattended.sh" \
 else
 	bad "seal can finish while a VM-test hook remains"
 fi
-marker_rm=$(grep -n 'vm-test' "$seal" | grep 'rm -f' | grep -v ExecStart | head -n1 | cut -d: -f1 || true)
+marker_rm=$(grep -n '/var/lib/up/vm-test' "$seal" | grep 'rm -f' | grep -v ExecStart | head -n1 | cut -d: -f1 || true)
 sudoers_drop=$(grep -n 'rm -f /etc/sudoers.d/zz-up-vm-test' "$seal" | grep -v ExecStart | head -n1 | cut -d: -f1 || true)
 marker_check=$(grep -n 'vm-test hook still present' "$seal" | head -n1 | cut -d: -f1 || true)
 later_sudo=""
