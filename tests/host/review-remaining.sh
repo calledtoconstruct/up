@@ -149,12 +149,19 @@ if grep -q 'VM_TEST' "$ROOT/install-unattended.sh" \
 else
 	bad "seal can finish while a VM-test hook remains"
 fi
-marker_rm=$(grep -n 'sudo rm -f /var/lib/up/vm-test' "$seal" | head -n1 | cut -d: -f1 || true)
+marker_rm=$(grep -n 'vm-test' "$seal" | grep 'rm -f' | grep -v ExecStart | head -n1 | cut -d: -f1 || true)
+sudoers_drop=$(grep -n 'rm -f /etc/sudoers.d/zz-up-vm-test' "$seal" | grep -v ExecStart | head -n1 | cut -d: -f1 || true)
 marker_check=$(grep -n 'vm-test hook still present' "$seal" | head -n1 | cut -d: -f1 || true)
-if [ -n "$marker_rm" ] && [ -n "$marker_check" ] && [ "$marker_rm" -lt "$marker_check" ]; then
-	ok "seal removes the VM-test marker before it checks for leftovers"
+later_sudo=""
+if [ -n "$sudoers_drop" ]; then
+	later_sudo=$(awk -v drop="$sudoers_drop" 'NR > drop && $0 ~ /(^|[[:space:]])sudo[[:space:]]/ { print NR; exit }' "$seal")
+fi
+if [ -n "$marker_rm" ] && [ -n "$sudoers_drop" ] && [ -n "$marker_check" ] \
+	&& [ "$marker_rm" -le "$sudoers_drop" ] && [ "$sudoers_drop" -lt "$marker_check" ] \
+	&& [ -z "$later_sudo" ]; then
+	ok "seal removes the VM-test marker before it drops the build sudoers"
 else
-	bad "seal requires the VM-test marker to be gone and never removes it"
+	bad "seal tries to remove the VM-test marker after the build sudoers is gone"
 fi
 if grep -q 'hostfwd=tcp:127.0.0.1:' "$ROOT/tests/vm/run.py" \
 	&& grep -q 'SEAL_MODC_OK' "$ROOT/tests/vm/run.py"; then
