@@ -204,12 +204,33 @@ EOF
 # shellcheck source=/dev/null
 source "$ghcup_dir/env"
 
-if [ "${BOOTSTRAP_HASKELL_ADJUST_BASHRC}" = 1 ]; then
-    bashrc="$HOME/.bashrc"
-    touch "$bashrc"
-    if ! grep -Fq '# ghcup-env' "$bashrc"; then
-        printf '\n[ -f "%s/env" ] && . "%s/env" # ghcup-env\n' "$ghcup_dir" "$ghcup_dir" >>"$bashrc"
+append_ghcup_env() {
+    local rc="$1"
+    mkdir -p "$(dirname "$rc")"
+    touch "$rc"
+    if ! grep -Fq '# ghcup-env' "$rc"; then
+        printf '\n[ -f "%s/env" ] && . "%s/env" # ghcup-env\n' "$ghcup_dir" "$ghcup_dir" >>"$rc"
     fi
+}
+
+if [ "${BOOTSTRAP_HASKELL_ADJUST_BASHRC}" = 1 ]; then
+    # Up's desktop login shell is zsh. The previous bootstrap script wrote the
+    # PATH hook to the active shell startup file, not only ~/.bashrc.
+    case "${SHELL:-/usr/bin/zsh}" in
+        */zsh)
+            append_ghcup_env "${ZDOTDIR:-$HOME}/.zshrc"
+            ;;
+        */bash)
+            append_ghcup_env "$HOME/.bashrc"
+            ;;
+        *)
+            append_ghcup_env "$HOME/.profile"
+            ;;
+    esac
+    if [ -f "$HOME/.zshrc" ]; then
+        append_ghcup_env "${ZDOTDIR:-$HOME}/.zshrc"
+    fi
+    append_ghcup_env "$HOME/.profile"
 fi
 
 info "Installing GHC ${BOOTSTRAP_HASKELL_GHC_VERSION}..."
