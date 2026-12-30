@@ -112,6 +112,31 @@ if [ -f "$ROOT/bin/up-set-greeter-theme" ] \
 else
 	bad "a theme change still writes the greeter config directly"
 fi
+mkdir -p "$tmp/greeter"
+printf '%s\n' '[greeter]' 'theme-name = Arc-Dark' 'background = /old.jpg' >"$tmp/greeter/theme.conf"
+printf '%s\n' 'background = /old.jpg' >"$tmp/greeter/greeter.conf"
+printf '\xff\xd8\xff\xd9' >"$tmp/greeter/login.jpg"
+if unshare --user --map-root-user env \
+	UP_GREETER_THEME_CONF="$tmp/greeter/theme.conf" \
+	UP_GREETER_CONF="$tmp/greeter/greeter.conf" \
+	UP_LOGIN_BACKGROUND="$tmp/greeter/login.jpg" \
+	bash "$ROOT/bin/up-set-greeter-theme" >/dev/null \
+	&& grep -q '^theme-name = Arc-Dark$' "$tmp/greeter/theme.conf" \
+	&& grep -q "background = $tmp/greeter/login.jpg" "$tmp/greeter/theme.conf"; then
+	ok "a wallpaper update keeps the greeter theme already chosen"
+else
+	bad "a wallpaper update resets the greeter theme"
+fi
+if unshare --user --map-root-user env \
+	UP_GREETER_THEME_CONF="$tmp/greeter/theme.conf" \
+	UP_GREETER_CONF="$tmp/greeter/greeter.conf" \
+	UP_LOGIN_BACKGROUND="$tmp/greeter/login.jpg" \
+	bash "$ROOT/bin/up-set-greeter-theme" Materia >/dev/null \
+	&& grep -q '^theme-name = Materia$' "$tmp/greeter/theme.conf"; then
+	ok "a theme change still writes the chosen greeter theme"
+else
+	bad "a theme change no longer writes the greeter theme"
+fi
 
 # --- VM-test seal ---
 seal="$ROOT/tests/vm/seal-modc.sh"
@@ -123,6 +148,13 @@ if grep -q 'VM_TEST' "$ROOT/install-unattended.sh" \
 	ok "seal refuses to finish while a VM-test hook remains"
 else
 	bad "seal can finish while a VM-test hook remains"
+fi
+marker_rm=$(grep -n 'sudo rm -f /var/lib/up/vm-test' "$seal" | head -n1 | cut -d: -f1 || true)
+marker_check=$(grep -n 'vm-test hook still present' "$seal" | head -n1 | cut -d: -f1 || true)
+if [ -n "$marker_rm" ] && [ -n "$marker_check" ] && [ "$marker_rm" -lt "$marker_check" ]; then
+	ok "seal removes the VM-test marker before it checks for leftovers"
+else
+	bad "seal requires the VM-test marker to be gone and never removes it"
 fi
 if grep -q 'hostfwd=tcp:127.0.0.1:' "$ROOT/tests/vm/run.py" \
 	&& grep -q 'SEAL_MODC_OK' "$ROOT/tests/vm/run.py"; then

@@ -326,6 +326,9 @@ sync
 sudo fstrim -av
 # The SSH session is already open. Drop the build login before the disk is published.
 sudo rm -f /etc/sudoers.d/zz-up-vm-test "/home/$BUILD_USER/.ssh/authorized_keys"
+# The marker stays until seal is done, because seal refuses to start without it.
+# The next boot also removes it, but a published disk must not keep it.
+sudo rm -f /var/lib/up/vm-test
 for leftover in \
 	/etc/ssh/sshd_config.d/50-up-vm-test.conf \
 	/etc/lightdm/lightdm.conf.d/60-up-vm-autologin.conf \

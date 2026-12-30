@@ -8,17 +8,28 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-theme="${1:-Materia}"
+still="${UP_LOGIN_BACKGROUND:-/usr/share/backgrounds/up/login.jpg}"
+theme_conf="${UP_GREETER_THEME_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf}"
+greeter="${UP_GREETER_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf}"
+
+# A wallpaper update calls this helper with no theme. Keep the theme already
+# chosen. Materia is only the first-install default.
+if [ "$#" -ge 1 ] && [ -n "${1:-}" ]; then
+    theme="$1"
+elif [ -f "$theme_conf" ]; then
+    theme=$(sed -n 's/^[[:space:]]*theme-name[[:space:]]*=[[:space:]]*//p' "$theme_conf" | tail -n 1 | tr -d '\r')
+    theme="${theme#"${theme%%[![:space:]]*}"}"
+    theme="${theme%"${theme##*[![:space:]]}"}"
+else
+    theme=""
+fi
+theme="${theme:-Materia}"
 case "$theme" in
     ''|*[!A-Za-z0-9._-]*)
         echo "Refusing greeter theme name: $theme" >&2
         exit 3
         ;;
 esac
-
-still="${UP_LOGIN_BACKGROUND:-/usr/share/backgrounds/up/login.jpg}"
-theme_conf="${UP_GREETER_THEME_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf}"
-greeter="${UP_GREETER_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf}"
 
 mkdir -p "$(dirname "$theme_conf")"
 cat > "$theme_conf" << EOF
