@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'pkill -u "$(id -u)" -f "$tmp/bin/xautolock" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
 
 fail=0
 ok() { printf 'OK  %s\n' "$1"; }
@@ -66,7 +66,7 @@ mkdir -p "$tmp/bin" "$tmp/home/.config"
 cat >"$tmp/bin/xautolock" <<'EOF'
 #!/bin/bash
 printf 'started\n' >>"${XAUTOLOCK_LOG:?}"
-sleep 30
+exec -a "$0" sleep 30
 EOF
 cat >"$tmp/bin/notify-send" <<'EOF'
 #!/bin/bash
