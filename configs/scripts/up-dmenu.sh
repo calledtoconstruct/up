@@ -21,9 +21,14 @@ up_dmenu() {
     fi
 
     local upquick_bin="${UPQUICK_BIN:-upquick}"
-    if [ -n "${DISPLAY:-}" ] && command -v "$upquick_bin" >/dev/null 2>&1 && upquick_bar_running; then
-        printf '%s\n' "${options[@]}" | "$upquick_bin" --pick "$prompt"
-        return
+    if [ ${#options[@]} -le 256 ] && [ -n "${DISPLAY:-}" ] && command -v "$upquick_bin" >/dev/null 2>&1; then
+        if choice=$(printf '%s\n' "${options[@]}" | "$upquick_bin" --pick "$prompt"); then
+            printf '%s\n' "$choice"
+            return 0
+        fi
+        if upquick_bar_running; then
+            return 1
+        fi
     fi
 
     if [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1 && command -v fzf >/dev/null 2>&1; then

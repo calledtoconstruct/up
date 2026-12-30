@@ -280,6 +280,10 @@ if setup_up_pkgs_repo; then
 else
   log_warning "up-pkgs repository unavailable — xautolock, localsend, cliamp, and upquick were not installed"
 fi
+if ! pacman -Q upquick >/dev/null 2>&1; then
+  log_error "upquick is required for the desktop shell"
+  exit 1
+fi
 
 update_progress 25 "$PROGRESS_TOTAL" "Finalizing installation..."
 

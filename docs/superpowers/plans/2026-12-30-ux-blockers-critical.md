@@ -71,3 +71,16 @@
 - [ ] Power confirm, missing-app notices, docs, AUR yay bootstrap, remove confirm, Add User terminal, plugin copy, lock hint, update reboot flag, screen-record `--start`, first-boot warning.
 - [ ] Run every `tests/host/*.sh` script.
 - [ ] Commit, push, and open the pull request.
+
+### Task 5: Remaining UpQuick-shell fixes
+
+**Files:**
+- Modify: `setup.sh`, `up-dmenu.sh`, `up-help`, `up-session-action`, `up-screen-record`, `docs/ARCHITECTURE.md`, `docs/INSTALL.md`, `docs/TROUBLESHOOTING.md`, `configs/i3/config`, UpQuick `src/main.cc`
+
+- [ ] Fail setup when `upquick` is missing.
+- [ ] Point remaining docs and the stock i3 `$menu` line at UpQuick.
+- [ ] Show help topics as text.
+- [ ] Fall back to fzf above 256 picker rows, and let `--pick` start a temporary shell.
+- [ ] Confirm session actions with the UpQuick picker.
+- [ ] Record the primary display and ask before stopping.
+- [ ] Re-run the host tests, commit, push, and update the pull requests.

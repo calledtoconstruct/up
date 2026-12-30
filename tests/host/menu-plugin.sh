@@ -52,7 +52,9 @@ grep -Fx -- 'apps' "$MENU_LOG" >/dev/null && fail "Go pinned a page"
 
 rm -f "$MENU_LOG"
 bash "$ROOT/configs/scripts/system-menu.sh" --invoke learn/Help >/dev/null 2>&1 || true
-[ ! -f "$MENU_LOG" ] || fail "invoke launched the menu"
+if [ -f "$MENU_LOG" ] && grep -Fx -- '--menu' "$MENU_LOG" >/dev/null; then
+    fail "invoke launched the menu"
+fi
 
 rm -f "$MENU_LOG"
 bash "$ROOT/configs/scripts/system-menu.sh" --invoke setup/Bluetooth

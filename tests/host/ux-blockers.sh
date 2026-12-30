@@ -154,6 +154,12 @@ else
 	bad "unattended pacstrap can still wait forever"
 fi
 
+if grep -q 'pacman -Q upquick' "$ROOT/setup.sh" && grep -q 'upquick is required' "$ROOT/setup.sh"; then
+	ok "setup fails when the UpQuick shell is missing"
+else
+	bad "setup can finish without the UpQuick shell"
+fi
+
 if [ "$fail" -ne 0 ]; then
 	echo "ux-blockers: FAIL"
 	exit 1

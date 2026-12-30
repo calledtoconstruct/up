@@ -62,7 +62,7 @@ exec --no-startup-id /usr/local/share/up/configs/scripts/first-boot-notification
 
 # Variables
 set $term    alacritty
-set $menu    rofi -show drun
+set $menu    /usr/local/share/up/configs/scripts/system-menu.sh --page apps
 set $browser firefox
 
 # Workspace variables

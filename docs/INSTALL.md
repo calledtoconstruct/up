@@ -185,6 +185,7 @@ Packages are installed in order of importance, with different failure handling:
 | `Super + Alt + Space` | Menu, opened on Apps |
 | `Super + Shift + G` | Theme switcher |
 | `Super + Ctrl + R` | Restart i3 |
+| `Super + Ctrl + Alt + R` | Reload i3 |
 | `Super + Enter` | Terminal (Alacritty) |
 | `Super + Ctrl + O` | System monitor |
 | `Super + 1` | Workspace chord. Super + 1 then Super + 0 reaches 10. Release Super to commit. |
@@ -203,7 +204,6 @@ Packages are installed in order of importance, with different failure handling:
 | `Super + Ctrl + Q` | Quit i3 |
 | `Super + Ctrl + S` | File sharing |
 | `Super + Ctrl + W` | WiFi controls |
-| `Super + Space` | System menu |
 
 ## Configuration
 

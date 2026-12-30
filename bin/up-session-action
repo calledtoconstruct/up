@@ -19,7 +19,13 @@ case "$action" in
 esac
 
 if [ "$yes" -ne 1 ]; then
-    if [ -t 0 ]; then
+    answer=""
+    if [ -n "${DISPLAY:-}" ] && command -v upquick >/dev/null 2>&1; then
+        choice=$(printf 'Confirm %s\nCancel\n' "$action" | upquick --pick "Confirm $action" || true)
+        if [ "$choice" = "Confirm $action" ]; then
+            answer="yes"
+        fi
+    elif [ -t 0 ]; then
         printf 'Type yes to %s: ' "$action"
         read -r answer
     elif [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then

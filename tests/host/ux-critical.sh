@@ -169,6 +169,59 @@ else
 	ok "screen-record --start does not use local at script level"
 fi
 
+if grep -q 'Rofi/drun' "$ROOT/docs/ARCHITECTURE.md" || grep -q 'Rofi launcher theme' "$ROOT/bin/up-help"; then
+	bad "docs still name rofi as the live launcher"
+else
+	ok "docs name UpQuick as the live shell"
+fi
+need docs/ARCHITECTURE.md 'Apps menu' \
+	"ARCHITECTURE.md names Super+Alt+Space as the Apps menu"
+need docs/INSTALL.md 'Super \+ Ctrl \+ Alt \+ R' \
+	"INSTALL.md documents the i3 reload chord"
+if awk '/^### Keybindings/,/^## Configuration/' "$ROOT/docs/INSTALL.md" | grep -c 'Super + Space' | grep -qx 1; then
+	ok "INSTALL.md lists Super+Space once"
+else
+	bad "INSTALL.md still repeats Super+Space"
+fi
+if grep -q 'set \$menu    rofi' "$ROOT/configs/i3/config"; then
+	bad "stock i3 config still points \$menu at rofi"
+else
+	ok "stock i3 config does not point \$menu at rofi"
+fi
+if grep -q 'HELP_TOPICS\[\$topic\].*up_dmenu' "$ROOT/bin/up-help"; then
+	bad "graphical help still turns topic text into picker rows"
+else
+	ok "graphical help shows the topic as text"
+fi
+need configs/scripts/up-dmenu.sh '256' \
+	"picker falls back when a list is longer than UpQuick accepts"
+need bin/up-session-action 'upquick --pick' \
+	"session confirm uses the UpQuick picker"
+need bin/up-screen-record 'primary = 1' \
+	"screen record uses the primary display"
+if grep -q 'if is_recording; then' "$ROOT/bin/up-screen-record" \
+	&& grep -A2 'if is_recording; then' "$ROOT/bin/up-screen-record" | grep -q 'stop_recording'; then
+	bad "opening screen record while recording still stops immediately"
+else
+	ok "opening screen record while recording asks first"
+fi
+upquick_main=""
+for candidate in "$ROOT/../upquick/src/main.cc"; do
+	if [ -f "$candidate" ]; then
+		upquick_main="$candidate"
+		break
+	fi
+done
+if [ -n "$upquick_main" ]; then
+	if grep -q 'run_temporary_pick' "$upquick_main" && grep -q 'QApplication' "$upquick_main"; then
+		ok "upquick --pick can start a temporary shell"
+	else
+		bad "upquick --pick still requires a running bar"
+	fi
+else
+	ok "UpQuick sources are not on this machine"
+fi
+
 if [ "$fail" -ne 0 ]; then
 	echo "ux-critical: FAIL"
 	exit 1

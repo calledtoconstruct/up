@@ -202,6 +202,46 @@ Before that fallback, `notify-send` says the screen is locked and to type the pa
 
 `--start` uses a normal variable and can start a recording.
 
+## Remaining after the UpQuick correction
+
+UpQuick is the live shell. `rofi` stays uninstalled. These items were still open after the first pass.
+
+### Install fails when the shell is missing
+
+If the up-pkgs repo is unavailable, setup warns and continues. The desktop then has no bar, and Super+Space cannot open the menu.
+
+When `upquick` is not installed after the Up packages step, setup exits 1. Bootstrap reports the install as failed.
+
+### Docs name UpQuick as the shell
+
+ARCHITECTURE.md still says Super+Alt+Space is Rofi/drun, and the theme list still names a Rofi launcher. Help still lists a Rofi launcher theme. The stock i3 config still sets `$menu` to `rofi -show drun`. INSTALL.md omits Super+Ctrl+Alt+R and lists Super+Space twice.
+
+Those files name UpQuick, the Apps menu, and the live reload chord.
+
+### Graphical help is a readable page
+
+After a topic is chosen, help pipes the topic body through the list picker, so each line becomes a choice.
+
+The topic list still uses the picker. The chosen topic opens as text, in a terminal pager when there is no TTY.
+
+### Large lists and a missing bar still pick in the shell
+
+`upquick --pick` accepts at most 256 rows and currently requires a running bar.
+
+When more than 256 rows arrive, `up_dmenu` uses the fzf fallback. When the bar is down, `upquick --pick` starts a temporary shell picker and exits after the choice.
+
+### Session confirm stays in the shell
+
+Logout, reboot, and poweroff open Alacritty and ask the user to type `yes`.
+
+When the UpQuick bar is available, the helper asks with `upquick --pick` using Confirm and Cancel. `--yes` stays prompt-free.
+
+### Screen record uses the primary display and asks before stop
+
+Recording uses the first xrandr geometry. Opening the tool again while recording stops immediately.
+
+Recording uses the primary output geometry and offset. Opening the tool while recording shows the picker, with Stop as a choice.
+
 ## Out of scope
 
 Minor scan findings and a live desktop click-through.

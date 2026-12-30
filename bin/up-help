@@ -33,7 +33,7 @@ Theme Components:
   - i3 window manager colors
   - Polybar colors and style
   - Alacritty terminal colors
-  - Rofi launcher theme
+  - UpQuick bar and menu theme
   - Picom compositor effects
   - GTK application themes
   - Neovim colorscheme
@@ -188,26 +188,23 @@ show_help() {
     fi
 }
 
+show_help_page() {
+    local topic="${1:-}"
+    if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
+        exec alacritty --class up-help -e "$0" "$topic"
+    fi
+    show_help "$topic"
+}
+
 # Interactive mode using the shared UpQuick picker
 show_help_interactive() {
     local topics=("keybindings" "themes" "packages" "config" "troubleshooting")
     local topic
-    
+
     topic=$(printf '%s\n' "${topics[@]}" | up_dmenu "Help topic:")
-    
+
     if [ -n "$topic" ]; then
-        if [ "$topic" = "keybindings" ]; then
-            # Use the keybinding-utils rofi display
-            if declare -f show_rofi_keybindings >/dev/null 2>&1; then
-                show_rofi_keybindings
-            else
-                # Fallback to plain text in rofi
-                generate_help_text "plain" | up_dmenu "Keybindings"
-            fi
-        else
-            # Show topic in a rofi window
-            echo "${HELP_TOPICS[$topic]}" | up_dmenu "Help: $topic"
-        fi
+        show_help_page "$topic"
     fi
 }
 
@@ -220,5 +217,5 @@ if [ $# -eq 0 ]; then
         show_help
     fi
 else
-    show_help "$@"
+    show_help_page "$@"
 fi
