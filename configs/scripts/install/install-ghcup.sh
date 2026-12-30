@@ -214,23 +214,17 @@ append_ghcup_env() {
 }
 
 if [ "${BOOTSTRAP_HASKELL_ADJUST_BASHRC}" = 1 ]; then
-    # Up's desktop login shell is zsh. The previous bootstrap script wrote the
-    # PATH hook to the active shell startup file, not only ~/.bashrc.
-    case "${SHELL:-/usr/bin/zsh}" in
-        */zsh)
-            append_ghcup_env "${ZDOTDIR:-$HOME}/.zshrc"
-            ;;
-        */bash)
-            append_ghcup_env "$HOME/.bashrc"
-            ;;
-        *)
-            append_ghcup_env "$HOME/.profile"
-            ;;
-    esac
-    if [ -f "$HOME/.zshrc" ]; then
-        append_ghcup_env "${ZDOTDIR:-$HOME}/.zshrc"
-    fi
+    # Cover the desktop zsh login and an interactive or login bash session.
+    # Login bash reads ~/.bash_profile when it exists, and that file usually
+    # sources ~/.bashrc rather than ~/.profile.
+    append_ghcup_env "${ZDOTDIR:-$HOME}/.zshrc"
+    append_ghcup_env "$HOME/.bashrc"
     append_ghcup_env "$HOME/.profile"
+    if [ -f "$HOME/.bash_profile" ]; then
+        append_ghcup_env "$HOME/.bash_profile"
+    elif [ -f "$HOME/.bash_login" ]; then
+        append_ghcup_env "$HOME/.bash_login"
+    fi
 fi
 
 info "Installing GHC ${BOOTSTRAP_HASKELL_GHC_VERSION}..."

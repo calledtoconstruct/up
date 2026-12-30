@@ -19,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `up-version --help` prints usage, unknown arguments exit non-zero, and a missing version file reports `version file not found at <path>`.
 - Host tests look for UpQuick and up-pkgs beside the Up tree, with `UPQUICK_ROOT` and `UP_PKGS_ROOT` overrides.
 - The GHCup installer downloads pinned GHCup 0.2.7.1, checks its SHA256, then installs the toolchain.
-- The GHCup installer writes its PATH hook to the zsh startup file used by the Up desktop.
+- The GHCup installer writes its PATH hook to the zsh and bash startup files.
 - `configs/polybar/launch.sh` and `bin/up-crash-watch` use `set -euo pipefail`.
 - Docs and the crash-diagnosis skill name `up-version`.
 
