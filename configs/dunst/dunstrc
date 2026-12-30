@@ -88,7 +88,7 @@
 
     ### Misc/Advanced ###
 
-    # Action picker — rofi is the desktop launcher; dmenu is not installed.
+    # Action picker — UpQuick is the desktop shell; dmenu is not installed.
     dmenu = /usr/local/bin/up-dmenu -p dunst:
 
     # Browser for opening urls in context of a notification.

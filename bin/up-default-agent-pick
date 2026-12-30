@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rofi (or stdin) picker for up-default-agent.
+# UpQuick (or stdin) picker for up-default-agent.
 set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"

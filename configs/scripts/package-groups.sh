@@ -65,7 +65,7 @@ SYSTEM_PACKAGES="
     pipewire pipewire-alsa pipewire-pulse \
     wireplumber pulsemixer pavucontrol \
     bluez \
-    dunst gvfs xclip rofi \
+    dunst gvfs xclip \
     ripgrep fd fzf \
     jq tree ncdu \
     iotop lsof strace sysstat psmisc \

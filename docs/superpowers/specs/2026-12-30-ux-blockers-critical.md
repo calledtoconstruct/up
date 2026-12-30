@@ -6,17 +6,17 @@ Host checks live in `tests/host/`. Do not run `install.sh`, `bootstrap.sh`, `ins
 
 ## Blockers
 
-### Daily pickers work without a missing launcher
+### Daily pickers use the UpQuick shell
 
-`rofi` is not in the default package lists. Help, background select, screen record, idle lock, power profile, layout, ready sound, default-agent pick, and dunst actions still call `rofi -dmenu`.
+`rofi` was removed from the default package lists on purpose when the desktop menu moved to UpQuick. Help, background select, screen record, idle lock, power profile, layout, ready sound, default-agent pick, and dunst actions still called `rofi -dmenu`.
 
-A shared picker, `up_dmenu`, is the only dmenu entry point those tools use.
+A shared picker, `up_dmenu`, is the only list-picker entry point those tools use.
 
-1. If `rofi` is on PATH, `up_dmenu` runs `rofi -dmenu` with the prompt.
+1. If `DISPLAY` is set and the UpQuick bar is running, `up_dmenu` runs `upquick --pick` with the prompt. That picker uses the same theme as the bar and menus.
 2. Otherwise, if `DISPLAY` is set and `alacritty` and `fzf` are on PATH, it opens `alacritty` running `fzf`.
 3. Otherwise, if a controlling terminal can be opened, it prints the numbered options there and reads the choice from that terminal. Options arrive on stdin, so the choice cannot be read from that same stream. With no terminal, it returns no selection.
 
-`rofi` is added to `SYSTEM_PACKAGES` so a fresh install still has the graphical picker. Migration `009-install-rofi.sh` installs `rofi` on an existing system when it is missing. `configs/dunst/dunstrc` points `dmenu` at the helper.
+`rofi` stays out of the package lists. No migration installs it. `configs/dunst/dunstrc` points `dmenu` at the helper. INSTALL.md names UpQuick as the bar and the menus.
 
 ### Quick Start is visible from the desktop
 
@@ -152,7 +152,7 @@ When yay is missing, the AUR menu action runs `install-yay.sh` in a terminal, th
 
 Help says Super+Shift+R to restart i3. INSTALL.md lists Super+Shift+T and a rofi launcher.
 
-Restart i3 is Super+Ctrl+R. The monitor is Super+Ctrl+O. Super+Alt+Space opens the Apps menu. INSTALL.md documents the workspace chord.
+Restart i3 is Super+Ctrl+R. The monitor is Super+Ctrl+O. Super+Alt+Space opens the Apps menu. INSTALL.md documents the workspace chord and names UpQuick as the bar and the menus.
 
 ### Help names the real theme path
 

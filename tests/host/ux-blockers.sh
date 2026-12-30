@@ -20,16 +20,28 @@ in_list() {
 	return 1
 }
 
-if in_list rofi "$SYSTEM_PACKAGES"; then
-	ok "rofi is a default system package"
+if in_list rofi "$SYSTEM_PACKAGES" || in_list rofi "$ESSENTIAL_PACKAGES"; then
+	bad "rofi is back in the default package lists"
 else
-	bad "rofi is missing from SYSTEM_PACKAGES"
+	ok "rofi stays out of the default package lists"
 fi
 
-if [ -x "$ROOT/migrations/009-install-rofi.sh" ]; then
-	ok "migration 009 installs rofi"
+if [ -e "$ROOT/migrations/009-install-rofi.sh" ]; then
+	bad "a migration still installs rofi"
 else
-	bad "migrations/009-install-rofi.sh is missing"
+	ok "no migration installs rofi"
+fi
+
+if grep -q 'upquick --pick\|--pick' "$ROOT/configs/scripts/up-dmenu.sh"; then
+	ok "shared picker uses UpQuick"
+else
+	bad "shared picker does not use UpQuick"
+fi
+
+if grep -q 'rofi' "$ROOT/configs/scripts/up-dmenu.sh"; then
+	bad "shared picker still calls rofi"
+else
+	ok "shared picker does not call rofi"
 fi
 
 if [ -f "$ROOT/configs/scripts/up-dmenu.sh" ]; then
@@ -72,6 +84,37 @@ if [ -z "$picker_out" ]; then
 else
 	bad "picker without a terminal returned: $picker_out"
 fi
+
+pick_tmp=$(mktemp -d)
+mkdir -p "$pick_tmp/bin"
+cat >"$pick_tmp/bin/upquick" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" >"${PICK_LOG:?}"
+cat >"${PICK_IN:?}"
+printf 'themes\n'
+EOF
+cat >"$pick_tmp/bin/rofi" <<'EOF'
+#!/bin/bash
+printf 'rofi\n' >>"${ROFI_LOG:?}"
+exit 1
+EOF
+chmod +x "$pick_tmp/bin/upquick" "$pick_tmp/bin/rofi"
+cp /bin/sleep "$pick_tmp/upquick"
+"$pick_tmp/upquick" 30 &
+pick_bar=$!
+export PICK_LOG="$pick_tmp/pick.log"
+export PICK_IN="$pick_tmp/pick.in"
+export ROFI_LOG="$pick_tmp/rofi.log"
+: >"$ROFI_LOG"
+pick_choice=$(printf '%s\n' keybindings themes | PATH="$pick_tmp/bin:$PATH" DISPLAY=":0" bash -c 'source "$1"; up_dmenu "Help topic:"' _ "$ROOT/configs/scripts/up-dmenu.sh" || true)
+kill "$pick_bar" >/dev/null 2>&1 || true
+wait "$pick_bar" 2>/dev/null || true
+if [ "$pick_choice" = "themes" ] && grep -q -- '--pick' "$PICK_LOG" && [ ! -s "$ROFI_LOG" ]; then
+	ok "live picker asks UpQuick and leaves rofi unused"
+else
+	bad "live picker did not use UpQuick: choice=${pick_choice:-empty} log=$(cat "$PICK_LOG" 2>/dev/null || true)"
+fi
+rm -rf "$pick_tmp"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

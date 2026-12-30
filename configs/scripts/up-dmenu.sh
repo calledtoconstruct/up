@@ -1,32 +1,44 @@
 #!/bin/bash
-# Shared dmenu picker. Prefer rofi, then a terminal fzf, then stdin.
+# Shared picker. UpQuick is the desktop shell.
+# upquick --pick reads the rows on stdin and prints the chosen row.
+
+upquick_bar_running() {
+    pgrep -u "$(id -u)" -x upquick >/dev/null 2>&1
+}
 
 up_dmenu() {
     local prompt="${1:-Choose}"
     shift || true
-
-    if command -v rofi >/dev/null 2>&1; then
-        rofi -dmenu -i -p "$prompt" -kb-cancel Escape "$@"
-        return
-    fi
-
-    if [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1 && command -v fzf >/dev/null 2>&1; then
-        local tmp status
-        tmp=$(mktemp)
-        status=0
-        alacritty --class up-dmenu -e bash -lc "fzf --prompt=$(printf '%q' "$prompt> ") > $(printf '%q' "$tmp")" || status=$?
-        if [ "$status" -eq 0 ] && [ -s "$tmp" ]; then
-            cat "$tmp"
-        fi
-        rm -f "$tmp"
-        return 0
-    fi
 
     local -a options=()
     local line choice=""
     while IFS= read -r line; do
         [ -n "$line" ] && options+=("$line")
     done
+
+    if [ ${#options[@]} -eq 0 ]; then
+        return 1
+    fi
+
+    local upquick_bin="${UPQUICK_BIN:-upquick}"
+    if [ -n "${DISPLAY:-}" ] && command -v "$upquick_bin" >/dev/null 2>&1 && upquick_bar_running; then
+        printf '%s\n' "${options[@]}" | "$upquick_bin" --pick "$prompt"
+        return
+    fi
+
+    if [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1 && command -v fzf >/dev/null 2>&1; then
+        local tmp_in tmp_out status
+        tmp_in=$(mktemp)
+        tmp_out=$(mktemp)
+        status=0
+        printf '%s\n' "${options[@]}" > "$tmp_in"
+        alacritty --class up-dmenu -e bash -lc "fzf --prompt=$(printf '%q' "$prompt> ") < $(printf '%q' "$tmp_in") > $(printf '%q' "$tmp_out")" || status=$?
+        if [ "$status" -eq 0 ] && [ -s "$tmp_out" ]; then
+            cat "$tmp_out"
+        fi
+        rm -f "$tmp_in" "$tmp_out"
+        return 0
+    fi
 
     if { true >/dev/tty; } 2>/dev/null; then
         local i=1

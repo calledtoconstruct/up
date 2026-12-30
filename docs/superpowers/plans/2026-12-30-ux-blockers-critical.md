@@ -46,11 +46,10 @@
 **Files:**
 - Create: `configs/scripts/up-dmenu.sh`
 - Create: `bin/up-dmenu`
-- Create: `migrations/009-install-rofi.sh`
-- Modify: leftover `rofi -dmenu` callers, `package-groups.sh`, `dunstrc`, `quickstart.sh`, `bin/up-quickstart`
+- Modify: leftover `rofi -dmenu` callers, `dunstrc`, `quickstart.sh`, `bin/up-quickstart`, INSTALL.md
 
-- [ ] Implement `up_dmenu` and point the leftover pickers at it.
-- [ ] Add `rofi` to `SYSTEM_PACKAGES` and migration 009.
+- [ ] Implement `up_dmenu` on `upquick --pick` and point the leftover pickers at it.
+- [ ] Leave `rofi` out of the package lists. Do not add a migration that installs it.
 - [ ] Open Quick Start in alacritty when there is no TTY.
 - [ ] Re-run the blocker host test.
 

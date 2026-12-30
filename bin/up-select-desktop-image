@@ -31,7 +31,7 @@ while [ $# -gt 0 ]; do
             cat <<'EOF'
 Usage: up-select-desktop-image [--list | --image PATH]
 
-  (no args)   Open the rofi picker
+  (no args)   Open the UpQuick picker
   --list      Print available image paths
   --image P   Apply P (absolute path, basename, or path relative to the theme tree)
 EOF

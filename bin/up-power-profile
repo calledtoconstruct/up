@@ -137,7 +137,7 @@ else
             cat <<EOF
 Usage: up-power-profile [OPTION]
 
-  (no args)                 Interactive rofi picker
+  (no args)                 Interactive UpQuick picker
   --performance, --perf     Performance mode
   --balanced, --balance     Balanced mode
   --power-saver, --save     Power saver mode

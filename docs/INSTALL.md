@@ -145,7 +145,7 @@ Packages are installed in order of importance, with different failure handling:
 
   1. ESSENTIAL          Must succeed - aborts installation if failed
      ├── xlibre-xserver + X11 libraries
-     ├── i3-wm + polybar + rofi
+     ├── i3-wm + polybar
      ├── alacritty + firefox + neovim
      ├── btop + git
      ├── zsh + starship + picom
@@ -156,7 +156,7 @@ Packages are installed in order of importance, with different failure handling:
      ├── thunar + flameshot + gvfs
      ├── pipewire + pulsemixer + pavucontrol
      ├── bluez + dunst
-     ├── rofi + xclip + xdotool
+     ├── xclip + xdotool
      └── various system utilities
 
   3. SHELL TOOLS        Affects .zshrc generation
@@ -171,7 +171,7 @@ Packages are installed in order of importance, with different failure handling:
      ├── xautolock
      ├── localsend
      ├── cliamp (Music Player)
-     └── upquick (session bar; polybar stays installed for rollback)
+     └── upquick (session bar and menus; polybar stays installed for rollback)
 ```
 
 
@@ -293,7 +293,7 @@ switch-theme.sh --reapply  # Re-apply configured theme (no picker)
 36 themes available, each updating:
 - i3 window colors and bar
 - Alacritty terminal colors
-- Rofi launcher theme
+- UpQuick bar and menu theme
 - GTK application theme (partial support - templates available)
 - btop system monitor
 - htop system monitor (if installed)

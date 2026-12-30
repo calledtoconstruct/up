@@ -403,7 +403,7 @@ Multiple processes communicate via filesystem:
 
 **System menu (`up-system-menu` / Super+Space):**
 - Verb-first top level: Apps, Learn, Capture, Style, Setup, Install, Update, Session, System
-- Implementation: `configs/scripts/system-menu.sh` + `rofi-menu.sh` + `menu-addons.sh`
+- Implementation: `upquick --menu`. `configs/scripts/system-menu.sh` handles `--invoke`. Leftover list pickers use `upquick --pick`.
 - Install offers official packages (`up-pkg-install`), AUR (`up-pkg-aur-install`), extra tools, and remove
 - Stack-based Back / Escape; actions close the tree
 

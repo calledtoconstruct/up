@@ -188,7 +188,7 @@ show_help() {
     fi
 }
 
-# Interactive mode using rofi
+# Interactive mode using the shared UpQuick picker
 show_help_interactive() {
     local topics=("keybindings" "themes" "packages" "config" "troubleshooting")
     local topic
