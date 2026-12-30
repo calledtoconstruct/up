@@ -32,6 +32,12 @@ if grep -q 'systemctl is-enabled sshd' "$fw" && ! grep -q 'ufw allow OpenSSH' "$
 else
 	bad "the firewall still opens SSH on every install"
 fi
+if grep -q 'systemctl enable sshd.service' "$ROOT/setup.sh" \
+	&& grep -q 'setup-firewall.sh' "$ROOT/install-unattended.sh"; then
+	ok "SSH is enabled before the firewall decides on port 22"
+else
+	bad "the firewall runs before sshd is enabled"
+fi
 
 if [ -f "$mig" ] && grep -q 'ssh-harden.sh' "$mig" && grep -q 'setup-firewall.sh' "$mig"; then
 	ok "existing installs get the SSH and firewall change"

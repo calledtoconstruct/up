@@ -173,6 +173,8 @@ EOF
     ln -sf /usr/lib/systemd/system/sshd.service \
         "$root/etc/systemd/system/multi-user.target.wants/sshd.service" 2>/dev/null || true
     arch-chroot "$root" systemctl enable sshd.service 2>/dev/null || true
+    # setup configured the firewall before this hook enabled sshd.
+    arch-chroot "$root" bash /usr/local/share/up/configs/scripts/setup-firewall.sh || true
 
     mkdir -p "$root/etc/lightdm/lightdm.conf.d"
     cat > "$root/etc/lightdm/lightdm.conf.d/60-up-vm-autologin.conf" <<EOF

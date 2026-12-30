@@ -370,7 +370,13 @@ echo "BOOTSTRAP_PACKAGE_COUNT=$BOOTSTRAP_PACKAGE_COUNT" > /mnt/root/up/.bootstra
 if [ -n "${DISK_PASSPHRASE:-}" ]; then
     up_luks_uuid "$ROOT_PART" > /mnt/root/up/.disk-encrypt
     if [ "$SWAP_TYPE" = "partition" ] && [ -n "$SWAP_PART" ]; then
-        blkid -s UUID -o value "$SWAP_PART" > /mnt/root/up/.swap-encrypt
+        # Plain dm-crypt swap has no filesystem UUID. The partition UUID stays.
+        swap_partuuid=$(blkid -s PARTUUID -o value "$SWAP_PART" || true)
+        if [ -z "$swap_partuuid" ]; then
+            log_error "Could not read the swap partition UUID"
+            exit 1
+        fi
+        printf '%s\n' "$swap_partuuid" > /mnt/root/up/.swap-encrypt
     fi
 fi
 unset DISK_PASSPHRASE

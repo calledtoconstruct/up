@@ -16,11 +16,14 @@ fi
 
 # shellcheck source=../configs/scripts/greeter-path.sh
 source /usr/local/share/up/configs/scripts/greeter-path.sh
+src=$(realpath -e -- "$src") || {
+    echo "Refusing path outside backgrounds or home: ${1:-}" >&2
+    exit 3
+}
 if ! greeter_source_ok "$src"; then
     echo "Refusing path outside backgrounds or home: $src" >&2
     exit 3
 fi
-src=$(realpath -e -- "$src")
 
 dest_dir=/usr/share/backgrounds/up
 dest="$dest_dir/current.jpg"

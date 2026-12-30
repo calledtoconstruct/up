@@ -34,7 +34,7 @@ up_enable_encrypted_boot() {
 
     printf 'up-root UUID=%s none luks\n' "$uuid" > /etc/crypttab
     if [ -f /root/up/.swap-encrypt ]; then
-        printf 'up-swap UUID=%s /dev/urandom swap,cipher=aes-xts-plain64,size=256\n' \
+        printf 'up-swap PARTUUID=%s /dev/urandom swap,cipher=aes-xts-plain64,size=256\n' \
             "$(cat /root/up/.swap-encrypt)" >> /etc/crypttab
     fi
     chmod 644 /etc/crypttab

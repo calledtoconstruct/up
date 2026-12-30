@@ -30,7 +30,9 @@ fi
 
 if grep -q 'disk-encrypt.sh' "$setup" && grep -q 'up_enable_encrypted_boot' "$setup" \
 	&& grep -q 'encrypt' "$helper" && grep -q 'cryptdevice=' "$helper" \
-	&& grep -q 'mkinitcpio' "$helper"; then
+	&& grep -q 'mkinitcpio' "$helper" \
+	&& grep -q 'PARTUUID' "$boot" \
+	&& grep -q 'PARTUUID=' "$helper"; then
 	ok "setup unlocks the encrypted root at boot"
 else
 	bad "setup does not unlock an encrypted root at boot"

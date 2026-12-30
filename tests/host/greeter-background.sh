@@ -62,8 +62,13 @@ else
 	ok "a non-image file is refused"
 fi
 
-if grep -q 'greeter_source_ok' "$ROOT/bin/up-set-greeter-background"; then
-	ok "the greeter helper uses the path check"
+resolve_line=$(grep -n 'realpath -e' "$ROOT/bin/up-set-greeter-background" | head -n1 | cut -d: -f1)
+check_line=$(grep -n 'greeter_source_ok "$src"' "$ROOT/bin/up-set-greeter-background" | head -n1 | cut -d: -f1)
+copy_line=$(grep -n 'cp -f "$src"' "$ROOT/bin/up-set-greeter-background" | head -n1 | cut -d: -f1)
+if [ -n "$resolve_line" ] && [ -n "$check_line" ] && [ -n "$copy_line" ] \
+	&& [ "$resolve_line" -lt "$check_line" ] && [ "$check_line" -lt "$copy_line" ] \
+	&& [ "$(grep -c 'realpath -e' "$ROOT/bin/up-set-greeter-background")" -eq 1 ]; then
+	ok "the greeter helper copies the path it checked"
 else
 	bad "the greeter helper still trusts a path prefix"
 fi
