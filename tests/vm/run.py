@@ -130,6 +130,44 @@ def which_or_die(name: str) -> str:
     return path
 
 
+def qemu_probe(args: list[str]) -> str:
+    """QEMU help exits 0 even when a device or display is missing."""
+    qemu = which_or_die("qemu-system-x86_64")
+    try:
+        proc = subprocess.run(
+            [qemu, *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit(f"QEMU probe timed out: {' '.join(args)}") from exc
+    return proc.stdout or ""
+
+
+def qemu_has_display(name: str) -> bool:
+    out = qemu_probe(["-display", "help"])
+    return any(line.strip() == name for line in out.splitlines())
+
+
+def qemu_has_device(name: str) -> bool:
+    out = qemu_probe(["-device", f"{name},help"])
+    return any(line.startswith(f"{name} options:") for line in out.splitlines())
+
+
+def installed_display() -> tuple[bool, str]:
+    """Use GL when both modules are present; otherwise virtio-vga and display none."""
+    if not qemu_has_device("virtio-vga"):
+        raise SystemExit(
+            "QEMU device virtio-vga is missing. Install qemu-hw-display-virtio-vga."
+        )
+    if qemu_has_display("egl-headless") and qemu_has_device("virtio-vga-gl"):
+        return True, "virtio-vga-gl, egl-headless"
+    return False, "virtio-vga, display none"
+
+
 def iso_volume_label(iso: Path) -> str:
     with iso.open("rb") as fh:
         fh.seek(16 * 2048)
@@ -968,6 +1006,14 @@ def main() -> int:
         return 1
     report.add("kvm", True)
 
+    try:
+        use_gl, display_detail = installed_display()
+        report.add("guest_display", True, display_detail)
+    except SystemExit as exc:
+        report.add("guest_display", False, str(exc))
+        report.write(report_path)
+        return 1
+
     if args.dry_run:
         cached = args.iso or (args.cache / ISO_NAME)
         if cached.is_file():
@@ -1180,7 +1226,7 @@ def main() -> int:
         ssh_port=ssh_port,
         repo=REPO,
         work=work,
-        gl=True,
+        gl=use_gl,
     )
 
     for idx, suite in enumerate(sessions):
