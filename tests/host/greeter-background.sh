@@ -62,15 +62,48 @@ else
 	ok "a non-image file is refused"
 fi
 
-resolve_line=$(grep -n 'realpath -e' "$ROOT/bin/up-set-greeter-background" | head -n1 | cut -d: -f1)
-check_line=$(grep -n 'greeter_source_ok "$src"' "$ROOT/bin/up-set-greeter-background" | head -n1 | cut -d: -f1)
-copy_line=$(grep -n 'cp -f "$src"' "$ROOT/bin/up-set-greeter-background" | head -n1 | cut -d: -f1)
+resolve_line=$(grep -n 'realpath -e' "$ROOT/bin/up-set-greeter-background" | head -n1 | cut -d: -f1 || true)
+check_line=$(grep -n 'greeter_source_ok "$src"' "$ROOT/bin/up-set-greeter-background" | head -n1 | cut -d: -f1 || true)
+copy_line=$(grep -n 'greeter_copy_image "$src"' "$ROOT/bin/up-set-greeter-background" | head -n1 | cut -d: -f1 || true)
 if [ -n "$resolve_line" ] && [ -n "$check_line" ] && [ -n "$copy_line" ] \
 	&& [ "$resolve_line" -lt "$check_line" ] && [ "$check_line" -lt "$copy_line" ] \
-	&& [ "$(grep -c 'realpath -e' "$ROOT/bin/up-set-greeter-background")" -eq 1 ]; then
+	&& [ "$(grep -c 'realpath -e' "$ROOT/bin/up-set-greeter-background")" -eq 1 ] \
+	&& ! grep -q 'cp -f "$src"' "$ROOT/bin/up-set-greeter-background"; then
 	ok "the greeter helper copies the path it checked"
 else
 	bad "the greeter helper still trusts a path prefix"
+fi
+
+copy_dir="$tmp/copy"
+mkdir -p "$copy_dir"
+printf '\xff\xd8\xff\xd9' >"$copy_dir/wall.jpg"
+printf 'secret\n' >"$copy_dir/secret"
+if declare -F greeter_copy_image >/dev/null \
+	&& greeter_copy_image "$copy_dir/wall.jpg" "$copy_dir/current.jpg" \
+	&& cmp -s "$copy_dir/wall.jpg" "$copy_dir/current.jpg"; then
+	ok "the greeter copy writes the checked image"
+else
+	bad "the greeter copy did not write the checked image"
+fi
+rm -f "$copy_dir/wall.jpg"
+ln -s "$copy_dir/secret" "$copy_dir/wall.jpg"
+if declare -F greeter_copy_image >/dev/null \
+	&& ! greeter_copy_image "$copy_dir/wall.jpg" "$copy_dir/current.jpg" \
+	&& cmp -s "$copy_dir/current.jpg" <(printf '\xff\xd8\xff\xd9'); then
+	ok "the greeter copy refuses a source swapped to a symlink"
+else
+	bad "the greeter copy followed a source symlink"
+fi
+rm -f "$copy_dir/wall.jpg" "$copy_dir/current.jpg"
+ln -s "$copy_dir/secret" "$copy_dir/current.jpg"
+printf '\xff\xd8\xff\xd9' >"$copy_dir/wall.jpg"
+if declare -F greeter_copy_image >/dev/null \
+	&& greeter_copy_image "$copy_dir/wall.jpg" "$copy_dir/current.jpg" \
+	&& [ ! -L "$copy_dir/current.jpg" ] \
+	&& grep -qx secret "$copy_dir/secret"; then
+	ok "the greeter copy replaces a destination symlink"
+else
+	bad "the greeter copy wrote through a destination symlink"
 fi
 
 if grep -q 'chown -R root:root /usr/local/share/up' "$ROOT/setup.sh" \

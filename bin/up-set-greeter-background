@@ -30,7 +30,10 @@ dest="$dest_dir/current.jpg"
 greeter=/etc/lightdm/lightdm-gtk-greeter.conf
 
 install -d -m 775 -o root -g up "$dest_dir"
-cp -f "$src" "$dest"
+greeter_copy_image "$src" "$dest" || {
+    echo "Refusing path outside backgrounds or home: $src" >&2
+    exit 3
+}
 chmod 644 "$dest"
 chown root:root "$dest"
 
