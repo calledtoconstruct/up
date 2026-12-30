@@ -8,7 +8,7 @@ version=$(tr -d '[:space:]' < "$root/version")
 
 if [ "${1:-}" = "--notify" ]; then
     if command -v notify-send >/dev/null 2>&1; then
-        notify-send "Up Linux" "$version"
+        notify-send "Up Linux" "$version" 2>/dev/null || true
     fi
 fi
 printf '%s\n' "$version"

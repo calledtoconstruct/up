@@ -20,3 +20,14 @@ grep -F 'Version' "$ROOT/configs/scripts/system-menu.sh" >/dev/null \
 shown=$(UP_ROOT="$ROOT" UP_MENU_SYNC=1 bash "$ROOT/configs/scripts/system-menu.sh" --invoke setup/Version)
 printf '%s\n' "$shown" | grep -F "$want" >/dev/null \
     || fail "Setup Version did not show $want: $shown"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cat >"$tmp/notify-send" <<'EOF'
+#!/bin/bash
+exit 1
+EOF
+chmod +x "$tmp/notify-send"
+notified=$(PATH="$tmp:$PATH" UP_ROOT="$ROOT" bash "$ROOT/bin/up-version" --notify) \
+    || fail "up-version --notify failed when the notification could not be shown"
+[ "$notified" = "$want" ] || fail "up-version --notify printed '$notified', expected '$want'"
