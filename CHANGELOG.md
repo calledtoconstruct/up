@@ -19,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `up-version --help` prints usage, unknown arguments exit non-zero, and a missing version file reports `version file not found at <path>`.
 - Host tests look for UpQuick and up-pkgs beside the Up tree, with `UPQUICK_ROOT` and `UP_PKGS_ROOT` overrides.
 - Host tests fail when Python cairo or ffmpeg is missing, instead of skipping.
-- The GHCup installer downloads the bootstrap script, checks its SHA256, then lets GHCup install the toolchain and set PATH.
+- The GHCup installer downloads the bootstrap script, checks its SHA256, then lets GHCup install the toolchain and set PATH. The default install stays in `~/.ghcup`.
 - Clearing the last desk workspace name empties the names file.
 - `configs/polybar/launch.sh` and `bin/up-crash-watch` use `set -euo pipefail`.
 - Docs and the crash-diagnosis skill name `up-version`.

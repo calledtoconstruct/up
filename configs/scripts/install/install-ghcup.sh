@@ -123,8 +123,10 @@ fi
 # Adjust bashrc for PATH
 export BOOTSTRAP_HASKELL_ADJUST_BASHRC=1
 
-# Use XDG directories (optional, cleaner)
-export GHCUP_USE_XDG_DIRS="${GHCUP_USE_XDG_DIRS:-0}"
+# ghcup treats any set GHCUP_USE_XDG_DIRS, including 0, as XDG.
+if [ "${GHCUP_USE_XDG_DIRS:-0}" = 0 ]; then
+    unset GHCUP_USE_XDG_DIRS
+fi
 
 echo ""
 info "Installing GHCup and Haskell toolchain..."
@@ -144,10 +146,14 @@ printf '%s  %s\n' "$ghcup_bootstrap_sha256" "$ghcup_tmp/bootstrap-haskell" | sha
 sh "$ghcup_tmp/bootstrap-haskell"
 
 # ghcup writes the PATH hook for $SHELL. Up's desktop shell is zsh.
+ghcup_env="$HOME/.ghcup/env"
+if [ -n "${GHCUP_USE_XDG_DIRS:-}" ]; then
+    ghcup_env="${XDG_DATA_HOME:-$HOME/.local/share}/ghcup/env"
+fi
 zshrc="${ZDOTDIR:-$HOME}/.zshrc"
 touch "$zshrc"
 if ! grep -Fq '# ghcup-env' "$zshrc"; then
-    printf '\n[ -f "$HOME/.ghcup/env" ] && . "$HOME/.ghcup/env" # ghcup-env\n' >>"$zshrc"
+    printf '\n[ -f "%s" ] && . "%s" # ghcup-env\n' "$ghcup_env" "$ghcup_env" >>"$zshrc"
 fi
 
 # Source the new PATH
