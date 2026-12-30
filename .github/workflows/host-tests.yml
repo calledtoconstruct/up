@@ -1,0 +1,80 @@
+name: Host tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Up Linux
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: up
+
+      - name: Check out UpQuick
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: calledtoconstruct/upquick
+          path: upquick
+
+      - name: Check out up-pkgs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: calledtoconstruct/up-pkgs
+          path: up-pkgs
+
+      - name: Install host test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            shellcheck \
+            ffmpeg \
+            jq \
+            xclip \
+            python3 \
+            python3-cairo \
+            python3-gi \
+            gir1.2-gtk-3.0 \
+            util-linux \
+            procps \
+            psmisc
+
+      - name: Run host tests
+        working-directory: up
+        run: |
+          set -euo pipefail
+          fail=0
+          pass=0
+          for test in tests/host/*.sh; do
+            echo "===== $test ====="
+            set +e
+            bash "$test"
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ]; then
+              pass=$((pass + 1))
+            else
+              echo "FAIL $test (exit $status)"
+              fail=$((fail + 1))
+            fi
+          done
+          echo "host tests: pass=$pass fail=$fail"
+          [ "$fail" -eq 0 ]
+
+      - name: Run shellcheck
+        working-directory: up
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(git ls-files | while read -r file; do
+            if [ -f "$file" ] && head -n1 "$file" 2>/dev/null | grep -qE '^#!.*(bash|sh)'; then
+              printf '%s\n' "$file"
+            fi
+          done)
+          shellcheck -S error "${scripts[@]}"

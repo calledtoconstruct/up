@@ -23,12 +23,10 @@ need bin/up-session-action 'Type yes to' \
 need configs/scripts/system-menu.sh 'up-session-action' \
 	"system menu power actions use the session helper"
 upquick_requests=""
-for candidate in "$ROOT/../upquick/src/data/requests.cc"; do
-	if [ -f "$candidate" ]; then
-		upquick_requests="$candidate"
-		break
-	fi
-done
+candidate="$ROOT/../upquick/src/data/requests.cc"
+if [ -f "$candidate" ]; then
+	upquick_requests="$candidate"
+fi
 if [ -n "$upquick_requests" ]; then
 	if grep -q 'up-session-action", "logout"' "$upquick_requests" \
 		&& grep -q 'up-session-action", "reboot"' "$upquick_requests" \
@@ -215,12 +213,10 @@ else
 	bad "start_recording can overwrite an active recording"
 fi
 upquick_main=""
-for candidate in "$ROOT/../upquick/src/main.cc"; do
-	if [ -f "$candidate" ]; then
-		upquick_main="$candidate"
-		break
-	fi
-done
+candidate="$ROOT/../upquick/src/main.cc"
+if [ -f "$candidate" ]; then
+	upquick_main="$candidate"
+fi
 if [ -n "$upquick_main" ]; then
 	if grep -q 'run_temporary_pick' "$upquick_main" && grep -q 'QApplication' "$upquick_main"; then
 		ok "upquick --pick can start a temporary shell"

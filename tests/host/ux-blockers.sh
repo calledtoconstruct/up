@@ -99,8 +99,10 @@ printf 'rofi\n' >>"${ROFI_LOG:?}"
 exit 1
 EOF
 chmod +x "$pick_tmp/bin/upquick" "$pick_tmp/bin/rofi"
-cp /bin/sleep "$pick_tmp/upquick"
-"$pick_tmp/upquick" 30 &
+# A renamed copy of sleep exits on Ubuntu: that coreutils picks the tool from the file name.
+cp /bin/bash "$pick_tmp/upquick"
+chmod +x "$pick_tmp/upquick"
+"$pick_tmp/upquick" -c 'while :; do sleep 30; done' &
 pick_bar=$!
 export PICK_LOG="$pick_tmp/pick.log"
 export PICK_IN="$pick_tmp/pick.in"

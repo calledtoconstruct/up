@@ -31,8 +31,9 @@ make_jpeg() {
 }
 
 if ! make_jpeg red "$login" || ! make_jpeg blue "$session"; then
-    echo "session-curtain: SKIP (ffmpeg not available)"
-    exit 0
+    bad "ffmpeg could not write the curtain test images"
+    echo "session-curtain: FAIL"
+    exit 1
 fi
 
 printf '%s\n' "$session" >"$HOME/.config/up-background"

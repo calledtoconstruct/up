@@ -387,5 +387,5 @@ sudo touch /var/lib/up/migrations/00N-name.done
 
 - Install log: `/var/log/up/install.log`
 - Install report: `/var/log/up/install-report.txt`
-- Version: `cat /usr/local/share/up/version`
+- Version: `up-version`
 - Architecture notes: [ARCHITECTURE.md](ARCHITECTURE.md)

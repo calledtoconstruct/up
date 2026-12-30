@@ -4,7 +4,7 @@
 # serialize a single start.
 # Rollback is the upquick exec at the bottom of this script.
 
-set -u
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 USER_DIR="${HOME}/.config/polybar"
@@ -80,7 +80,7 @@ resolve_config() {
     if [ -f "$USER_CONFIG" ] && [ ! -r "$USER_CONFIG" ]; then
         local runtime_cfg="${XDG_RUNTIME_DIR:-/tmp}/polybar-${UID_NUM}-config.ini"
         if cp "$USER_CONFIG" "$runtime_cfg" 2>/dev/null || \
-            { command -v sudo >/dev/null 2>&1 && sudo cat "$USER_CONFIG" >"$runtime_cfg" 2>/dev/null; }; then
+            { command -v sudo >/dev/null 2>&1 && sudo cat "$USER_CONFIG" 2>/dev/null | tee "$runtime_cfg" >/dev/null; }; then
             chmod 644 "$runtime_cfg" 2>/dev/null || true
             log_msg "using runtime copy of unreadable $USER_CONFIG"
             printf '%s\n' "$runtime_cfg"
@@ -113,12 +113,13 @@ bar_running() {
 stop_bars() {
     pkill -u "$UID_NUM" -x upquick 2>/dev/null || true
     pkill -u "$UID_NUM" -x polybar 2>/dev/null || true
-    local i
-    for i in 1 2 3 4 5 6 7 8 9 10; do
+    local attempt=0
+    while [ "$attempt" -lt 10 ]; do
         bar_running || return 0
         pkill -u "$UID_NUM" -x upquick 2>/dev/null || true
         pkill -u "$UID_NUM" -x polybar 2>/dev/null || true
         sleep 0.1
+        attempt=$((attempt + 1))
     done
     pkill -9 -u "$UID_NUM" -x upquick 2>/dev/null || true
     pkill -9 -u "$UID_NUM" -x polybar 2>/dev/null || true

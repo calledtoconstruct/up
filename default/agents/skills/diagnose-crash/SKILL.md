@@ -65,4 +65,4 @@ Prefer the `binary:` path from the facts. A process name is truncated to 15 char
 
 ## If it is an Up bug
 
-Most crashes are upstream of the app, not Up. Up's sphere is i3 session scripts, polybar launch, picom profiles, LightDM greeter, `up-*` tools, and `/usr/local/share/up`. If the cause really sits there, gather `up version` (or `/usr/local/share/up/version`) and `/var/log/up/install-report.txt` if present, then ask the user before filing anything.
+Most crashes are upstream of the app, not Up. Up's sphere is i3 session scripts, polybar launch, picom profiles, LightDM greeter, `up-*` tools, and `/usr/local/share/up`. If the cause really sits there, gather `up-version` and `/var/log/up/install-report.txt` if present, then ask the user before filing anything.

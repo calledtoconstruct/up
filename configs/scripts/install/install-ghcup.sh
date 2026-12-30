@@ -60,20 +60,6 @@ fi
 echo ""
 info "Installing system dependencies..."
 
-DEPENDENCIES=(
-    base-devel
-    curl
-    wget
-    git
-    gmp
-    gmp-devel
-    ncurses
-    xz
-    zlib
-    libffi
-    pkgconf
-)
-
 # Check if we're on Arch
 if [ -f /etc/arch-release ]; then
     # Map generic names to Arch package names
@@ -137,8 +123,10 @@ fi
 # Adjust bashrc for PATH
 export BOOTSTRAP_HASKELL_ADJUST_BASHRC=1
 
-# Use XDG directories (optional, cleaner)
-export GHCUP_USE_XDG_DIRS="${GHCUP_USE_XDG_DIRS:-0}"
+# ghcup treats any set GHCUP_USE_XDG_DIRS, including 0, as XDG.
+if [ "${GHCUP_USE_XDG_DIRS:-0}" = 0 ]; then
+    unset GHCUP_USE_XDG_DIRS
+fi
 
 echo ""
 info "Installing GHCup and Haskell toolchain..."
@@ -148,8 +136,25 @@ echo "  - HLS: $([ "$WITH_HLS" = true ] && echo "yes" || echo "no")"
 echo "  - Stack: $([ "$WITH_STACK" = true ] && echo "yes" || echo "no")"
 echo ""
 
-# Download and run the GHCup installer
-curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | sh
+# The bootstrap URL is rolling, so the download is pinned by SHA256.
+ghcup_bootstrap_sha256="56c0e0387dd6e3dfddd14f00ac7cdb8e40c68a0a5abc96c8190d7d8d0b77b282"
+ghcup_tmp=$(mktemp -d)
+trap 'rm -rf "$ghcup_tmp"' EXIT
+info "Downloading the GHCup bootstrap script..."
+curl --proto '=https' --tlsv1.2 -sSfL https://www.haskell.org/ghcup/sh/bootstrap-haskell -o "$ghcup_tmp/bootstrap-haskell"
+printf '%s  %s\n' "$ghcup_bootstrap_sha256" "$ghcup_tmp/bootstrap-haskell" | sha256sum -c -
+sh "$ghcup_tmp/bootstrap-haskell"
+
+# ghcup writes the PATH hook for $SHELL. Up's desktop shell is zsh.
+ghcup_env="$HOME/.ghcup/env"
+if [ -n "${GHCUP_USE_XDG_DIRS:-}" ]; then
+    ghcup_env="${XDG_DATA_HOME:-$HOME/.local/share}/ghcup/env"
+fi
+zshrc="${ZDOTDIR:-$HOME}/.zshrc"
+touch "$zshrc"
+if ! grep -Fq '# ghcup-env' "$zshrc"; then
+    printf '\n[ -f "%s" ] && . "%s" # ghcup-env\n' "$ghcup_env" "$ghcup_env" >>"$zshrc"
+fi
 
 # Source the new PATH
 if [ -f "$HOME/.ghcup/env" ]; then

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Watch systemd-coredump and toast a diagnosis offer.
-set -uo pipefail
+set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 readonly COREDUMP_MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1
@@ -43,7 +43,7 @@ journalctl -f -n 0 -o json "MESSAGE_ID=$COREDUMP_MESSAGE_ID" 2>/dev/null |
                     (.COREDUMP_PID | field),
                     (.COREDUMP_EXE | field),
                     (.COREDUMP_SIGNAL_NAME | field)] | @tsv' <<<"$entry" 2>/dev/null
-        )
+        ) || continue
         [[ "$pid" =~ ^[0-9]+$ ]] || continue
         agent=$("$UP_ROOT/bin/up-default-agent" | tr -d '\n' || true)
         [ -n "$agent" ] || continue
