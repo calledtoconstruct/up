@@ -17,6 +17,10 @@ if [ -f /etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf ]; then
 	chown root:root /etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf
 	chmod 644 /etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf
 fi
+if [ -d /usr/share/backgrounds/up ] && [ ! -L /usr/share/backgrounds/up ]; then
+	chown root:root /usr/share/backgrounds/up
+	chmod 755 /usr/share/backgrounds/up
+fi
 
 UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 if [ -f "$UP_ROOT/configs/sudoers/up-greeter" ]; then

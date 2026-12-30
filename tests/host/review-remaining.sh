@@ -198,7 +198,8 @@ else
 fi
 if [ -f "$ROOT/migrations/010-review-remaining.sh" ] \
 	&& grep -q 'sudoers.d/wheel' "$ROOT/migrations/010-review-remaining.sh" \
-	&& grep -q 'lightdm-gtk-greeter.conf' "$ROOT/migrations/010-review-remaining.sh"; then
+	&& grep -q 'lightdm-gtk-greeter.conf' "$ROOT/migrations/010-review-remaining.sh" \
+	&& grep -q 'chmod 755 /usr/share/backgrounds/up' "$ROOT/migrations/010-review-remaining.sh"; then
 	ok "existing installs get the sudoers and greeter mode change"
 else
 	bad "existing installs keep the old sudoers and greeter modes"
