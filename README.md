@@ -23,7 +23,7 @@ Go
 ├── Learn         Keybindings, quick start, help
 ├── Capture       Screenshot, record, color picker
 ├── Style         Theme, background, font
-├── Setup         Audio, WiFi, Bluetooth, display, …
+├── Setup         Audio, WiFi, Bluetooth, display, Version, …
 ├── Install       Official packages, AUR, extra tools
 ├── Update
 ├── Session       Reload / restart i3
@@ -34,6 +34,7 @@ Go
 up-pkg-install              # official Arch packages
 up-pkg-aur-install          # AUR via yay
 up-install-tools            # VS Code, GHCup, …
+up-version                  # installed Up Linux version
 sudo up-update
 ```
 
@@ -43,6 +44,7 @@ sudo up-update
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Architecture](docs/ARCHITECTURE.md) — how the installer and desktop are put together
 - [AGENTS.md](AGENTS.md) — working in this git tree
+- [Changelog](CHANGELOG.md)
 - [VM tests](tests/vm/README.md) — installer suites, and the desired Up Linux release method
 
 ## Quick Start
@@ -84,6 +86,8 @@ cd up
 # - version      # Distro version string
 ```
 
+Host tests (`tests/host/*.sh`) expect `upquick` and `up-pkgs` cloned beside this tree. They also need `python3-cairo` (Debian/Ubuntu) or `python-cairo` (Arch), plus `ffmpeg`, `jq`, and `xclip`.
+
 ## Project Structure
 
 ```
@@ -107,4 +111,4 @@ See [AGENTS.md](AGENTS.md) for layout, `UP_ROOT`, and how to run tests. Do not r
 
 ## License
 
-MIT.
+[MIT](LICENSE).

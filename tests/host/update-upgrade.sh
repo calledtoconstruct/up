@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-PKGS_ROOT="${UP_PKGS_ROOT:-/home/joseph/code/up-pkgs}"
+PKGS_ROOT="${UP_PKGS_ROOT:-$ROOT/../up-pkgs}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
