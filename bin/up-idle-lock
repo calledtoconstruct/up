@@ -10,8 +10,6 @@ fi
 # shellcheck source=../configs/scripts/up-dmenu.sh
 source "$UP_ROOT/configs/scripts/up-dmenu.sh"
 
-XINITRC="${HOME}/.xinitrc"
-XSESSION="${HOME}/.xsession"
 AUTOSTART="${HOME}/.config/autostart/xautolock.desktop"
 
 if ! command -v xautolock >/dev/null 2>&1; then

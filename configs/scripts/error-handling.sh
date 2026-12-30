@@ -19,35 +19,4 @@ initialize_error_handling() {
     log_info "Error handling initialized"
 }
 
-update_error_status() {
-    local message="$1"
-    if [ -d "$STATE_DIR" ]; then
-        echo "ERROR: $message" > "$STATE_DIR/status.txt"
-    fi
-}
-
-log_package_failure() {
-    local type="$1"
-    local package="$2"
-    local reason="$3"
-    local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
-
-    case $type in
-        "essential") FAILED_ESSENTIAL+=("$package") ;;
-        "optional") FAILED_OPTIONAL+=("$package") ;;
-        "aur") FAILED_AUR+=("$package") ;;
-    esac
-
-    echo "[$timestamp] [FAILURE] $type package $package failed: $reason" >> "$ERROR_LOG_FILE"
-
-    update_error_status "Package $package failed: $reason"
-
-    case $type in
-        "essential") echo -e "\033[0;31m❌ Essential package $package failed: $reason\033[0m" ;;
-        "optional") echo -e "\033[1;33m⚠️  Optional package $package failed: $reason\033[0m" ;;
-        "aur") echo -e "\033[1;33m⚠️  AUR package $package failed: $reason\033[0m" ;;
-    esac
-}
-
 export -f initialize_error_handling
-export -f log_package_failure

@@ -3,7 +3,6 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
 source "$UP_ROOT/configs/scripts/logging.sh" 2>/dev/null || true

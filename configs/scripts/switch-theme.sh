@@ -174,12 +174,6 @@ wait_for_i3_ipc() {
     return 0
 }
 
-get_theme_color() {
-    local theme="$1"
-    local key="$2"
-    grep "^${key} = " "$THEMES_DIR/${theme}.toml" 2>/dev/null | sed 's/.*= *"\?\([^"]*\)"\?/\1/' | tr -d ' '
-}
-
 get_alacritty_color() {
     local theme="$1"
     local subsection="$2"
@@ -1497,47 +1491,6 @@ EOF
     echo "→ Applied theme to LightDM greeter ($still)"
 }
 
-select_theme() {
-    if [ ! -d "$THEMES_DIR" ]; then
-        echo "Error: themes directory not found at $THEMES_DIR"
-        exit 1
-    fi
-
-    current=""
-    if [ -f "$STATE_FILE" ]; then
-        current=$(cat "$STATE_FILE")
-    fi
-
-    shopt -s nullglob
-    theme_files=("$THEMES_DIR"/*.toml)
-    shopt -u nullglob
-    theme_list=""
-    for file in "${theme_files[@]}"; do
-        theme=$(basename "$file" .toml)
-        if [ "$theme" = "$current" ]; then
-            theme_list="$theme_list✓ $theme\n"
-        else
-            theme_list="$theme_list  $theme\n"
-        fi
-    done
-    theme_list=$(echo "$theme_list" | sort)
-
-    if [ -z "$theme_list" ]; then
-        echo "Error: No theme files found in $THEMES_DIR"
-        exit 1
-    fi
-
-    return 1
-
-    if [ -z "$selected" ]; then
-        return 1
-    fi
-
-    selected=$(echo "$selected" | sed 's/^[* ✓]* *//')
-
-    echo "$selected"
-}
-
 validate_theme() {
     local theme="$1"
     local themes_dir="${THEMES_DIR:-$(get_themes_dir)}"
@@ -1552,18 +1505,10 @@ validate_theme() {
 }
 
 main() {
-    if [ "$INTERACTIVE" = true ]; then
-        selected=$(select_theme) || {
-            echo "Theme selection cancelled. No changes made."
-            exit 0
-        }
-        echo "Applying theme: $selected"
-    else
-        if ! validate_theme "$TARGET_THEME"; then
-            exit 1
-        fi
-        selected="$TARGET_THEME"
+    if ! validate_theme "$TARGET_THEME"; then
+        exit 1
     fi
+    selected="$TARGET_THEME"
 
     apply_i3 "$selected"
     apply_polybar "$selected"
@@ -1627,29 +1572,6 @@ if [ "$NO_RELOAD" != true ] && [ -z "${HOME_OVERRIDE:-}" ] \
 fi
 
 update_config_theme "$selected"
-
-use_desktop_queue() {
-    [ "$NO_RELOAD" = true ] && return 1
-    [ -n "${UP_DESKTOP_INLINE:-}" ] && return 1
-    [ -n "${UP_INSTALL:-}" ] && return 1
-    [ -f /run/up-installing ] && return 1
-    [ -f /etc/up-installing ] && return 1
-    # Applying into another user's HOME — agent belongs to the current session only
-    [ -n "${HOME_OVERRIDE:-}" ] && return 1
-    if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
-        return 1
-    fi
-    if [ -e /proc/1/root ] && [ -e / ]; then
-        local root_id proc_id
-        root_id=$(stat -c '%d:%i' / 2>/dev/null || true)
-        proc_id=$(stat -c '%d:%i' /proc/1/root 2>/dev/null || true)
-        if [ -n "$root_id" ] && [ -n "$proc_id" ] && [ "$root_id" != "$proc_id" ]; then
-            return 1
-        fi
-    fi
-    [ -x "${UP_ROOT}/configs/scripts/desktop-request.sh" ] || return 1
-    return 0
-}
 
 if [ "$NO_RELOAD" = true ]; then
     echo "→ Theme files written (no desktop reload; --no-reload)"
