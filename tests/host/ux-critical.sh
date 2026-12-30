@@ -87,6 +87,34 @@ need configs/scripts/package-groups.sh 'still_failed' \
 	"essential retry re-checks failures"
 need configs/scripts/first-boot-notification.sh 'install_report_has_failures' \
 	"first boot uses a real failure check"
+need setup.sh 'XKB_LAYOUT' \
+	"setup maps the console keymap to an X layout"
+report_tmp=$(mktemp)
+eval "$(sed -n '/^install_report_has_failures()/,/^}/p' "$ROOT/configs/scripts/first-boot-notification.sh")"
+cat >"$report_tmp" <<'EOF'
+FAILED_ESSENTIAL=(
+)
+FAILED_SERVICES=(
+)
+EOF
+if install_report_has_failures "$report_tmp"; then
+	bad "first boot warns on empty failure arrays"
+else
+	ok "first boot stays quiet when the failure arrays are empty"
+fi
+cat >"$report_tmp" <<'EOF'
+FAILED_ESSENTIAL=(
+    "linux-firmware"
+)
+FAILED_SERVICES=(
+)
+EOF
+if install_report_has_failures "$report_tmp"; then
+	ok "first boot sees a quoted package on the next report line"
+else
+	bad "first boot missed a multiline package failure"
+fi
+rm -f "$report_tmp"
 if grep -q "FAILED_|failed" "$ROOT/configs/scripts/first-boot-notification.sh"; then
 	bad "first boot still matches the word failed"
 else

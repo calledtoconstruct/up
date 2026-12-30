@@ -17,9 +17,13 @@ sleep 0.4
 install_report_has_failures() {
     local report="$1"
     [ -f "$report" ] || return 1
-    grep -qE 'FAILED_[A-Z_]+=\([^)]*"[^"]+"' "$report" && return 0
-    grep -qE '^FAILED:' "$report" && return 0
-    return 1
+    awk '
+        /^FAILED_[A-Z_]+=\(/ { in_array = 1 }
+        in_array && /"[^"]+"/ { found = 1 }
+        in_array && /^\)/ { in_array = 0 }
+        /^FAILED:/ { found = 1 }
+        END { exit found ? 0 : 1 }
+    ' "$report"
 }
 
 # Surface install report failures if present

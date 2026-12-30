@@ -78,7 +78,7 @@ The picker stays open until the user chooses a real timezone. UTC is used only w
 
 The installer never asks for keyboard layout or locale. Locale is always `en_US.UTF-8`.
 
-Before passwords, the installer asks for a console keymap (default `us`) and a locale (default `en_US.UTF-8`). It applies the keymap on the live ISO with `loadkeys` when that command exists. `setup.sh` writes `/etc/vconsole.conf`, `/etc/X11/xorg.conf.d/00-keyboard.conf`, and the chosen locale.
+Before passwords, the installer asks for a console keymap (default `us`) and a locale (default `en_US.UTF-8`). It applies the keymap on the live ISO with `loadkeys` when that command exists. `setup.sh` writes `/etc/vconsole.conf` with that keymap, writes `/etc/X11/xorg.conf.d/00-keyboard.conf` with the matching X layout (`uk` becomes `gb`, and a name such as `de-latin1` becomes `de`), and writes the chosen locale.
 
 Unattended and `install-iso.sh` default to `us` and `en_US.UTF-8` unless the answers file sets `keymap` and `locale`.
 
@@ -134,7 +134,7 @@ After retry, remaining failures prompt again. Unattended retry that still fails 
 
 `first-boot-notification.sh` greps `FAILED_|failed`. The install report always contains empty `FAILED_ESSENTIAL=(` and `FAILED_SERVICES=()`.
 
-The warning appears only when a `FAILED_*` array contains at least one quoted name, or a line starts with `FAILED:` .
+The warning appears only when a `FAILED_*` array contains at least one quoted name on that line or a following line, or a line starts with `FAILED:`.
 
 ### up-agent names the real shortcut
 

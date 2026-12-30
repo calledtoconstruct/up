@@ -46,6 +46,16 @@ fi
 update_progress 13 "$PROGRESS_TOTAL" "Configuring locale..."
 LOCALE=$(read_input "locale" "en_US.UTF-8")
 KEYMAP=$(read_input "keymap" "us")
+# Console keymap names are not always X layout names.
+XKB_LAYOUT="$KEYMAP"
+case "$KEYMAP" in
+    uk) XKB_LAYOUT="gb" ;;
+    *)
+        case "$KEYMAP" in
+            *-*) XKB_LAYOUT="${KEYMAP%%-*}" ;;
+        esac
+        ;;
+esac
 echo "${LOCALE} UTF-8" >>/etc/locale.gen
 run_and_log locale-gen || true
 echo "LANG=${LOCALE}" >/etc/locale.conf
@@ -55,7 +65,7 @@ cat > /etc/X11/xorg.conf.d/00-keyboard.conf <<EOF
 Section "InputClass"
         Identifier "system-keyboard"
         MatchIsKeyboard "on"
-        Option "XkbLayout" "${KEYMAP}"
+        Option "XkbLayout" "${XKB_LAYOUT}"
 EndSection
 EOF
 
