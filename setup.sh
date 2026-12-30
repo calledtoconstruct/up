@@ -366,7 +366,7 @@ rm -f /usr/share/xsessions/i3-with-shmconfig.desktop 2>/dev/null || true
 # Create LightDM theme config with group-writable permissions
 # Users in 'up' group can change themes without sudo
 mkdir -p "/etc/lightdm/lightdm-gtk-greeter.conf.d"
-install -d -m 775 -o root -g up /usr/share/backgrounds/up
+install -d -m 755 -o root -g root /usr/share/backgrounds/up
 if [ -f "$CONFIG_DIR/backgrounds/login.jpg" ]; then
   rm -f /usr/share/backgrounds/up/login.jpg
   install -m 644 "$CONFIG_DIR/backgrounds/login.jpg" /usr/share/backgrounds/up/login.jpg

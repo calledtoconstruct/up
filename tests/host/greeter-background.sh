@@ -74,7 +74,7 @@ else
 	bad "the greeter helper still trusts a path prefix"
 fi
 
-copy_dir="$tmp/copy"
+copy_dir="$tmp/backgrounds/copy"
 mkdir -p "$copy_dir"
 printf '\xff\xd8\xff\xd9' >"$copy_dir/wall.jpg"
 printf 'secret\n' >"$copy_dir/secret"
@@ -104,6 +104,35 @@ if declare -F greeter_copy_image >/dev/null \
 	ok "the greeter copy replaces a destination symlink"
 else
 	bad "the greeter copy wrote through a destination symlink"
+fi
+outside="$tmp/outside"
+mkdir -p "$tmp/home/joseph/pics" "$outside"
+printf '\xff\xd8\xff\xd9' >"$outside/wall.jpg"
+rm -rf "$tmp/home/joseph/pics"
+ln -s "$outside" "$tmp/home/joseph/pics"
+rm -f "$copy_dir/current.jpg"
+if declare -F greeter_copy_image >/dev/null \
+	&& ! UP_GREETER_BACKGROUND_ROOTS="$tmp/backgrounds" UP_GREETER_HOME_ROOT="$tmp/home" \
+		greeter_copy_image "$tmp/home/joseph/pics/wall.jpg" "$copy_dir/current.jpg" \
+	&& [ ! -e "$copy_dir/current.jpg" ]; then
+	ok "the greeter copy refuses a parent directory swapped to a symlink"
+else
+	bad "the greeter copy followed a redirected parent directory"
+fi
+chmod 775 "$copy_dir"
+printf '\xff\xd8\xff\xd9' >"$copy_dir/wall.jpg"
+if declare -F greeter_copy_image >/dev/null \
+	&& ! greeter_copy_image "$copy_dir/wall.jpg" "$copy_dir/current.jpg"; then
+	ok "the greeter copy refuses a group-writable destination directory"
+else
+	bad "the greeter copy wrote into a group-writable directory"
+fi
+chmod 755 "$copy_dir"
+if grep -q 'install -d -m 755 -o root -g root /usr/share/backgrounds/up' "$ROOT/setup.sh" \
+	&& grep -q 'chmod 755 "$dest_dir"' "$ROOT/bin/up-set-greeter-background"; then
+	ok "the greeter wallpaper directory is not group-writable"
+else
+	bad "the greeter wallpaper directory can still be rewritten by group up"
 fi
 
 if grep -q 'chown -R root:root /usr/local/share/up' "$ROOT/setup.sh" \
