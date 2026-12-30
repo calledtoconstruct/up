@@ -138,6 +138,8 @@ else
 fi
 need bin/up-help '/usr/local/share/up/configs/themes' \
 	"help names the vendor theme path"
+need bin/up-help 'less -R' \
+	"graphical help stays open in a pager"
 need docs/INSTALL.md 'Up ISO' \
 	"INSTALL.md documents the Up ISO"
 need README.md 'Up ISO' \
@@ -197,6 +199,8 @@ need configs/scripts/up-dmenu.sh '256' \
 	"picker falls back when a list is longer than UpQuick accepts"
 need bin/up-session-action 'upquick --pick' \
 	"session confirm uses the UpQuick picker"
+need bin/up-session-action 'pick_status' \
+	"session confirm falls back when the picker cannot run"
 need bin/up-screen-record 'primary = 1' \
 	"screen record uses the primary display"
 if grep -q 'if is_recording; then' "$ROOT/bin/up-screen-record" \
@@ -204,6 +208,11 @@ if grep -q 'if is_recording; then' "$ROOT/bin/up-screen-record" \
 	bad "opening screen record while recording still stops immediately"
 else
 	ok "opening screen record while recording asks first"
+fi
+if awk '/^start_recording\(\)/,/^}/' "$ROOT/bin/up-screen-record" | grep -q 'is_recording'; then
+	ok "starting a second recording is refused"
+else
+	bad "start_recording can overwrite an active recording"
 fi
 upquick_main=""
 for candidate in "$ROOT/../upquick/src/main.cc"; do
@@ -217,6 +226,11 @@ if [ -n "$upquick_main" ]; then
 		ok "upquick --pick can start a temporary shell"
 	else
 		bad "upquick --pick still requires a running bar"
+	fi
+	if grep -q 'return 2' "$upquick_main"; then
+		ok "upquick --pick reports when it cannot run"
+	else
+		bad "upquick --pick uses one exit status for cancel and failure"
 	fi
 else
 	ok "UpQuick sources are not on this machine"

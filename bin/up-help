@@ -193,7 +193,11 @@ show_help_page() {
     if [ ! -t 1 ] && [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
         exec alacritty --class up-help -e "$0" "$topic"
     fi
-    show_help "$topic"
+    if [ -t 1 ] && command -v less >/dev/null 2>&1; then
+        show_help "$topic" | less -R
+    else
+        show_help "$topic"
+    fi
 }
 
 # Interactive mode using the shared UpQuick picker

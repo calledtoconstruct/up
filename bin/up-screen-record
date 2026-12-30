@@ -67,6 +67,10 @@ get_screen_geometry() {
 start_recording() {
     local audio_option="${1:-none}"
     local screen_geometry screen_size screen_origin
+    if is_recording; then
+        notify-send "Screen Recording" "Recording already in progress" -u normal
+        return 1
+    fi
     screen_geometry=$(get_screen_geometry)
     screen_size=${screen_geometry%%+*}
     screen_origin=${screen_geometry#*+}

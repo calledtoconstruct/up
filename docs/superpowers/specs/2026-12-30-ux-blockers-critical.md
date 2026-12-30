@@ -222,25 +222,25 @@ Those files name UpQuick, the Apps menu, and the live reload chord.
 
 After a topic is chosen, help pipes the topic body through the list picker, so each line becomes a choice.
 
-The topic list still uses the picker. The chosen topic opens as text, in a terminal pager when there is no TTY.
+The topic list still uses the picker. The chosen topic opens as text. When stdout is a terminal, the page stays in `less -R` so a desktop Help window does not close after printing.
 
 ### Large lists and a missing bar still pick in the shell
 
 `upquick --pick` accepts at most 256 rows and currently requires a running bar.
 
-When more than 256 rows arrive, `up_dmenu` uses the fzf fallback. When the bar is down, `upquick --pick` starts a temporary shell picker and exits after the choice.
+When more than 256 rows arrive, `up_dmenu` uses the fzf fallback. When the bar is down, `upquick --pick` starts a temporary shell picker and exits after the choice. `upquick --pick` exits 0 for a choice, 1 for cancel, and 2 when it cannot run. Cancel does not open a second picker. Exit 2 falls back to fzf or the numbered prompt.
 
 ### Session confirm stays in the shell
 
 Logout, reboot, and poweroff open Alacritty and ask the user to type `yes`.
 
-When the UpQuick bar is available, the helper asks with `upquick --pick` using Confirm and Cancel. `--yes` stays prompt-free.
+When the UpQuick picker can run, the helper asks with `upquick --pick` using Confirm and Cancel. A cancel leaves the action unconfirmed. If the picker cannot run, the helper falls back to the terminal or Alacritty prompt. `--yes` stays prompt-free.
 
 ### Screen record uses the primary display and asks before stop
 
 Recording uses the first xrandr geometry. Opening the tool again while recording stops immediately.
 
-Recording uses the primary output geometry and offset. Opening the tool while recording shows the picker, with Stop as a choice.
+Recording uses the primary output geometry and offset. Opening the tool while recording shows the picker, with Stop as a choice. Start refuses while a recording is already running, so the first capture stays stoppable.
 
 ## Out of scope
 

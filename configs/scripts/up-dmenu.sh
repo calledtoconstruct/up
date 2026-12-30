@@ -1,10 +1,7 @@
 #!/bin/bash
 # Shared picker. UpQuick is the desktop shell.
 # upquick --pick reads the rows on stdin and prints the chosen row.
-
-upquick_bar_running() {
-    pgrep -u "$(id -u)" -x upquick >/dev/null 2>&1
-}
+# Exit 0 is a choice, 1 is cancel, and 2 means the picker could not run.
 
 up_dmenu() {
     local prompt="${1:-Choose}"
@@ -21,12 +18,15 @@ up_dmenu() {
     fi
 
     local upquick_bin="${UPQUICK_BIN:-upquick}"
+    local pick_status=0
     if [ ${#options[@]} -le 256 ] && [ -n "${DISPLAY:-}" ] && command -v "$upquick_bin" >/dev/null 2>&1; then
-        if choice=$(printf '%s\n' "${options[@]}" | "$upquick_bin" --pick "$prompt"); then
+        choice=$(printf '%s\n' "${options[@]}" | "$upquick_bin" --pick "$prompt") || pick_status=$?
+        if [ "$pick_status" -eq 0 ]; then
             printf '%s\n' "$choice"
             return 0
         fi
-        if upquick_bar_running; then
+        # Exit 1 is a cancel, including a temporary picker that has already exited.
+        if [ "$pick_status" -eq 1 ]; then
             return 1
         fi
     fi

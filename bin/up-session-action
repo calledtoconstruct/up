@@ -20,19 +20,29 @@ esac
 
 if [ "$yes" -ne 1 ]; then
     answer=""
+    confirmed=0
     if [ -n "${DISPLAY:-}" ] && command -v upquick >/dev/null 2>&1; then
-        choice=$(printf 'Confirm %s\nCancel\n' "$action" | upquick --pick "Confirm $action" || true)
-        if [ "$choice" = "Confirm $action" ]; then
-            answer="yes"
+        pick_status=0
+        choice=$(printf 'Confirm %s\nCancel\n' "$action" | upquick --pick "Confirm $action") || pick_status=$?
+        if [ "$pick_status" -eq 0 ]; then
+            confirmed=1
+            if [ "$choice" = "Confirm $action" ]; then
+                answer="yes"
+            fi
+        elif [ "$pick_status" -eq 1 ]; then
+            confirmed=1
         fi
-    elif [ -t 0 ]; then
-        printf 'Type yes to %s: ' "$action"
-        read -r answer
-    elif [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
-        exec alacritty --class up-session-action -e "$0" "$action"
-    else
-        echo "Type yes to $action from a terminal, or pass --yes." >&2
-        exit 1
+    fi
+    if [ "$confirmed" -ne 1 ]; then
+        if [ -t 0 ]; then
+            printf 'Type yes to %s: ' "$action"
+            read -r answer
+        elif [ -n "${DISPLAY:-}" ] && command -v alacritty >/dev/null 2>&1; then
+            exec alacritty --class up-session-action -e "$0" "$action"
+        else
+            echo "Type yes to $action from a terminal, or pass --yes." >&2
+            exit 1
+        fi
     fi
     if [ "${answer:-}" != "yes" ]; then
         echo "Cancelled."

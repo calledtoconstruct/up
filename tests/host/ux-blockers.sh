@@ -116,6 +116,56 @@ else
 fi
 rm -rf "$pick_tmp"
 
+cancel_tmp=$(mktemp -d)
+mkdir -p "$cancel_tmp/bin"
+cat >"$cancel_tmp/bin/upquick" <<'EOF'
+#!/bin/bash
+exit 1
+EOF
+cat >"$cancel_tmp/bin/alacritty" <<'EOF'
+#!/bin/bash
+printf 'alacritty\n' >>"${CANCEL_LOG:?}"
+EOF
+cat >"$cancel_tmp/bin/fzf" <<'EOF'
+#!/bin/bash
+printf 'fzf\n' >>"${CANCEL_LOG:?}"
+EOF
+chmod +x "$cancel_tmp/bin/upquick" "$cancel_tmp/bin/alacritty" "$cancel_tmp/bin/fzf"
+export CANCEL_LOG="$cancel_tmp/cancel.log"
+: >"$CANCEL_LOG"
+printf '%s\n' keybindings themes | PATH="$cancel_tmp/bin:$PATH" DISPLAY=":0" bash -c 'source "$1"; up_dmenu "Help topic:"' _ "$ROOT/configs/scripts/up-dmenu.sh" >/dev/null 2>&1 || true
+if [ ! -s "$CANCEL_LOG" ]; then
+	ok "cancelling the UpQuick picker does not open a second picker"
+else
+	bad "cancelling the UpQuick picker opened a fallback: $(cat "$CANCEL_LOG")"
+fi
+rm -rf "$cancel_tmp"
+
+miss_tmp=$(mktemp -d)
+mkdir -p "$miss_tmp/bin"
+cat >"$miss_tmp/bin/upquick" <<'EOF'
+#!/bin/bash
+exit 2
+EOF
+cat >"$miss_tmp/bin/alacritty" <<'EOF'
+#!/bin/bash
+printf 'alacritty\n' >>"${MISS_LOG:?}"
+EOF
+cat >"$miss_tmp/bin/fzf" <<'EOF'
+#!/bin/bash
+printf 'fzf\n' >>"${MISS_LOG:?}"
+EOF
+chmod +x "$miss_tmp/bin/upquick" "$miss_tmp/bin/alacritty" "$miss_tmp/bin/fzf"
+export MISS_LOG="$miss_tmp/miss.log"
+: >"$MISS_LOG"
+printf '%s\n' keybindings themes | PATH="$miss_tmp/bin:$PATH" DISPLAY=":0" bash -c 'source "$1"; up_dmenu "Help topic:"' _ "$ROOT/configs/scripts/up-dmenu.sh" >/dev/null 2>&1 || true
+if grep -q alacritty "$MISS_LOG"; then
+	ok "a picker that cannot run still falls back"
+else
+	bad "a picker that cannot run skipped the fallback"
+fi
+rm -rf "$miss_tmp"
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
