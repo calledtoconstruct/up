@@ -51,26 +51,9 @@ jobs:
         run: |
           set -euo pipefail
           fail=0
-          skip=0
           pass=0
           for test in tests/host/*.sh; do
             echo "===== $test ====="
-            case "$test" in
-              tests/host/night-light.sh)
-                if ! python3 -c 'import cairo' >/dev/null 2>&1; then
-                  echo "SKIP $test (python cairo is not available)"
-                  skip=$((skip + 1))
-                  continue
-                fi
-                ;;
-              tests/host/session-curtain.sh)
-                if ! command -v ffmpeg >/dev/null 2>&1; then
-                  echo "SKIP $test (ffmpeg is not available)"
-                  skip=$((skip + 1))
-                  continue
-                fi
-                ;;
-            esac
             set +e
             bash "$test"
             status=$?
@@ -82,10 +65,7 @@ jobs:
               fail=$((fail + 1))
             fi
           done
-          echo "host tests: pass=$pass skip=$skip fail=$fail"
-          if [ "$skip" -gt 0 ]; then
-            echo "Skipped tests are listed above; they were not treated as passes without a reason."
-          fi
+          echo "host tests: pass=$pass fail=$fail"
           [ "$fail" -eq 0 ]
 
       - name: Run shellcheck

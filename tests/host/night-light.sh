@@ -197,12 +197,9 @@ else
 fi
 
 if ! python3 -c 'import cairo' >/dev/null 2>&1; then
-	echo "night-light: SKIP (python cairo not available)"
-	if [ "$fail" -ne 0 ]; then
-		echo "night-light: FAIL"
-		exit 1
-	fi
-	exit 0
+	bad "python cairo is not available"
+	echo "night-light: FAIL"
+	exit 1
 fi
 
 # A night light multiplies the desktop: black stays black, white loses blue,

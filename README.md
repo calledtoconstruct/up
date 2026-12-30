@@ -86,6 +86,8 @@ cd up
 # - version      # Distro version string
 ```
 
+Host tests (`tests/host/*.sh`) expect `upquick` and `up-pkgs` cloned beside this tree. They also need `python3-cairo` (Debian/Ubuntu) or `python-cairo` (Arch), plus `ffmpeg`, `jq`, and `xclip`.
+
 ## Project Structure
 
 ```
