@@ -1977,7 +1977,8 @@ set_name() {
     if [[ -n "$text" ]]; then
         printf '%s %s\n' "$num" "$text" >>"$tmp"
     fi
-    sort -n -o "$file" "$tmp"
+    # sort -o leaves the old file in place when the input is empty.
+    sort -n "$tmp" >"$file"
     rm -f "$tmp"
 }
 
