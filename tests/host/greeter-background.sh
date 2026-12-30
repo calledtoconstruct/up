@@ -36,6 +36,13 @@ if greeter_source_ok "$home/wall.jpg"; then
 else
 	bad "a home image was refused"
 fi
+mkdir -p "$tmp/home/other"
+printf '\xff\xd8\xff\xd9' >"$tmp/home/other/private.jpg"
+if UP_GREETER_HOME_ROOT="$home" greeter_source_ok "$tmp/home/other/private.jpg"; then
+	bad "another account's image was accepted"
+else
+	ok "another account's image is refused"
+fi
 
 if greeter_source_ok "$home/escape.jpg"; then
 	bad "a symlink out of home was accepted"
@@ -129,7 +136,8 @@ else
 fi
 chmod 755 "$copy_dir"
 if grep -q 'install -d -m 755 -o root -g root /usr/share/backgrounds/up' "$ROOT/setup.sh" \
-	&& grep -q 'chmod 755 "$dest_dir"' "$ROOT/bin/up-set-greeter-background"; then
+	&& grep -q 'chmod 755 "$dest_dir"' "$ROOT/bin/up-set-greeter-background" \
+	&& grep -q 'chmod 755 /usr/share/backgrounds/up' "$ROOT/migrations/010-greeter-background-dir.sh"; then
 	ok "the greeter wallpaper directory is not group-writable"
 else
 	bad "the greeter wallpaper directory can still be rewritten by group up"
