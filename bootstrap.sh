@@ -49,7 +49,7 @@ CHROOT_LOG_DIR="/mnt/var/log/up"
 # Create directories on host first - required for bind mount to work
 # The bind mount will fail if the source directory doesn't exist
 mkdir -p "$STATE_DIR"
-chmod -R 755 "$STATE_DIR"
+chmod 700 "$STATE_DIR"
 mkdir -p "$LOG_DIR"
 chmod -R 755 "$LOG_DIR"
 

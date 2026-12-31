@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Write the LightDM greeter theme as root. The greeter config is not group-writable.
+# Usage: up-set-greeter-theme [GTK-THEME]
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "up-set-greeter-theme must run as root" >&2
+    exit 1
+fi
+
+still="${UP_LOGIN_BACKGROUND:-/usr/share/backgrounds/up/login.jpg}"
+theme_conf="${UP_GREETER_THEME_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf}"
+greeter="${UP_GREETER_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf}"
+
+# A wallpaper update calls this helper with no theme. Keep the theme already
+# chosen. Materia is only the first-install default.
+if [ "$#" -ge 1 ] && [ -n "${1:-}" ]; then
+    theme="$1"
+elif [ -f "$theme_conf" ]; then
+    theme=$(sed -n 's/^[[:space:]]*theme-name[[:space:]]*=[[:space:]]*//p' "$theme_conf" | tail -n 1 | tr -d '\r')
+    theme="${theme#"${theme%%[![:space:]]*}"}"
+    theme="${theme%"${theme##*[![:space:]]}"}"
+else
+    theme=""
+fi
+theme="${theme:-Materia}"
+case "$theme" in
+    ''|*[!A-Za-z0-9._-]*)
+        echo "Refusing greeter theme name: $theme" >&2
+        exit 3
+        ;;
+esac
+
+mkdir -p "$(dirname "$theme_conf")"
+cat > "$theme_conf" << EOF
+# LightDM GTK Greeter Theme Configuration
+# Written by up-set-greeter-theme
+
+[greeter]
+theme-name = $theme
+background = $still
+EOF
+chown root:root "$theme_conf"
+chmod 644 "$theme_conf"
+
+if [ -f "$greeter" ]; then
+    if grep -qE '^[[:space:]]*background[[:space:]]*=' "$greeter"; then
+        sed -i "s|^[[:space:]]*background[[:space:]]*=.*|background = $still|" "$greeter"
+    else
+        printf '\nbackground = %s\n' "$still" >>"$greeter"
+    fi
+    chown root:root "$greeter"
+    chmod 644 "$greeter"
+fi
+
+echo "greeter theme = $theme"

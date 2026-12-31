@@ -43,8 +43,8 @@ if [ -f "$greeter" ]; then
     else
         printf '\nbackground = %s\n' "$dest" >>"$greeter"
     fi
-    chown root:up "$greeter"
-    chmod 664 "$greeter"
+    chown root:root "$greeter"
+    chmod 644 "$greeter"
 fi
 
 dropin=/etc/lightdm/lightdm-gtk-greeter.conf.d/theme.conf

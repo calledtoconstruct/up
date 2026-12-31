@@ -124,6 +124,7 @@ setup_state() {
     # Clean up any previous state files from failed installs
     rm -rf "$STATE_DIR"/*
     mkdir -p "$STATE_DIR"
+    chmod 700 "$STATE_DIR"
     mkdir -p "$(dirname "$LOG_FILE")"
     echo "=== Up Install Started at $(date) ===" > "$LOG_FILE"
 

@@ -258,7 +258,12 @@ write_background_line() {
     local dir
     dir=$(dirname "$conf")
     if [ -e "$conf" ]; then
-        [ -w "$conf" ] && [ -w "$dir" ] || return 0
+        if [ ! -w "$conf" ] || [ ! -w "$dir" ]; then
+            if [ "$(id -u)" -ne 0 ] && command -v up-set-greeter-theme >/dev/null 2>&1; then
+                sudo -n up-set-greeter-theme >/dev/null 2>&1 || true
+            fi
+            return 0
+        fi
     else
         mkdir -p "$dir" 2>/dev/null || return 0
         [ -w "$dir" ] || return 0
