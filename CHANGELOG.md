@@ -4,6 +4,31 @@ All notable changes to Up Linux are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.9] - 2026-12-31
+
+### Added
+
+- An AUR install uses yay from the signed Up package repository, shows the PKGBUILD, and asks before installing.
+
+### Fixed
+
+- A theme change keeps a bar on every screen.
+- The installer deletes the private password files after the passwords are set.
+- Encrypted swap is recorded by partition id.
+- The firewall opens SSH only when the SSH server is enabled.
+- SSH key generation waits until openssh is installed.
+- The login screen configuration is owned by root, and a theme change updates it through a root helper.
+- A greeter wallpaper copy stays inside the caller's files and a directory only root can write.
+- Seal refuses to finish while a VM-test hook remains.
+- `/etc/sudoers.d/wheel` is owned by root and is not writable by the group.
+
+### Changed
+
+- Idle lock starts at login unless it was turned off.
+- System upgrades stay on `up-update`.
+
+The UpQuick package stays 0.6.8-1.
+
 ## [0.6.8] - 2026-12-30
 
 ### Added
