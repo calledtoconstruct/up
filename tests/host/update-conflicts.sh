@@ -81,6 +81,26 @@ else
 	bad "restoring git replaced the current vendor files too early"
 fi
 
+mkdir -p "$tmp/broken"
+printf '0.6.2\n' >"$tmp/broken/version"
+export UP_ROOT="$tmp/broken"
+export UP_VENDOR_GIT_URL="$tmp/missing.git"
+if up_restore_vendor_git; then
+	bad "a failed vendor restore returned success"
+else
+	ok "a failed vendor restore returns failure"
+fi
+if [ -d "$UP_ROOT/.git" ]; then
+	bad "a failed vendor restore left a git checkout"
+else
+	ok "a failed vendor restore leaves the tree without .git"
+fi
+if grep -q 'skipping pull' "$update"; then
+	bad "up-update still skips the pull when the vendor checkout is missing"
+else
+	ok "up-update aborts when the vendor checkout cannot be restored"
+fi
+
 # --- unowned package files ---
 sys="$tmp/sys"
 mkdir -p "$sys/usr/local/share/upquick/plugins/clipboard" "$tmp/bin" "$tmp/pkg"

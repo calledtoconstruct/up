@@ -14,23 +14,28 @@ if [ -z "$src" ] || [ ! -f "$src" ]; then
     exit 2
 fi
 
-case "$src" in
-    /usr/local/share/up/configs/backgrounds/*|/usr/share/backgrounds/*|/home/*)
-        ;;
-    *)
-        echo "Refusing path outside backgrounds or home: $src" >&2
-        exit 3
-        ;;
-esac
+# shellcheck source=../configs/scripts/greeter-path.sh
+source /usr/local/share/up/configs/scripts/greeter-path.sh
+src=$(realpath -e -- "$src") || {
+    echo "Refusing path outside backgrounds or home: ${1:-}" >&2
+    exit 3
+}
+if ! greeter_source_ok "$src"; then
+    echo "Refusing path outside backgrounds or home: $src" >&2
+    exit 3
+fi
 
 dest_dir=/usr/share/backgrounds/up
 dest="$dest_dir/current.jpg"
 greeter=/etc/lightdm/lightdm-gtk-greeter.conf
 
-install -d -m 775 -o root -g up "$dest_dir"
-cp -f "$src" "$dest"
-chmod 644 "$dest"
-chown root:root "$dest"
+install -d -m 755 -o root -g root "$dest_dir"
+chown root:root "$dest_dir"
+chmod 755 "$dest_dir"
+greeter_copy_image "$src" "$dest" || {
+    echo "Refusing path outside backgrounds or home: $src" >&2
+    exit 3
+}
 
 if [ -f "$greeter" ]; then
     if grep -qE '^[[:space:]]*background[[:space:]]*=' "$greeter"; then

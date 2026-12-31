@@ -15,11 +15,19 @@ up_restore_vendor_git() {
 	if ! GIT_TERMINAL_PROMPT=0 git clone --quiet "$url" "$tmp/up"; then
 		echo "⚠ Could not restore the Up git checkout from $url"
 		rm -rf "$tmp"
-		return 0
+		return 1
 	fi
-	mv "$tmp/up/.git" "$root/.git"
+	if ! mv "$tmp/up/.git" "$root/.git"; then
+		echo "⚠ Could not restore the Up git checkout from $url"
+		rm -rf "$tmp"
+		return 1
+	fi
 	git -C "$root" config core.fileMode false 2>/dev/null || true
 	rm -rf "$tmp"
+	if [ ! -d "$root/.git" ]; then
+		echo "⚠ Could not restore the Up git checkout from $url"
+		return 1
+	fi
 	echo "→ Restored the vendor git checkout in $root"
 }
 

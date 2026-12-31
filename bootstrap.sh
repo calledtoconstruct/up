@@ -17,6 +17,7 @@ source "$UP_ROOT/configs/scripts/package-groups.sh"
 source "$UP_ROOT/configs/scripts/detect-boot-mode.sh"
 source "$UP_ROOT/configs/scripts/state-utils.sh"
 source "$UP_ROOT/configs/scripts/partition-utils.sh"
+source "$UP_ROOT/configs/scripts/disk-encrypt.sh"
 
 # Initialize error handling before setting up traps
 initialize_error_handling
@@ -79,7 +80,7 @@ if systemctl cat pacman-init.service >/dev/null 2>&1; then
 		pacman-key --populate
 	fi
 fi
-run_and_log pacman -Sy --noconfirm --needed --quiet git gptfdisk
+run_and_log pacman -Sy --noconfirm --needed --quiet git gptfdisk cryptsetup
 
 REPO_DIR="/root/up"
 cd "$REPO_DIR"
@@ -226,16 +227,32 @@ else
     fi
 fi
 
-log_info "Formatting root partition ($ROOT_PART)..."
-run_and_log mkfs.ext4 -F "$ROOT_PART"
+DISK_PASSPHRASE=$(read_input "disk_passphrase" "" "true")
+ROOT_MOUNT="$ROOT_PART"
+if [ -n "$DISK_PASSPHRASE" ]; then
+    log_info "Encrypting root partition ($ROOT_PART)..."
+    up_encrypt_root "$ROOT_PART" "$DISK_PASSPHRASE"
+    ROOT_MOUNT=/dev/mapper/up-root
+fi
+
+log_info "Formatting root partition ($ROOT_MOUNT)..."
+run_and_log mkfs.ext4 -F "$ROOT_MOUNT"
 
 if [ "$SWAP_TYPE" = "partition" ] && [ -n "$SWAP_PART" ]; then
-    run_and_log mkswap "$SWAP_PART"
-    run_and_log swapon "$SWAP_PART"
+    if [ -n "$DISK_PASSPHRASE" ]; then
+        # A new random key each boot. The swap partition holds no saved key.
+        cryptsetup open --type plain --cipher aes-xts-plain64 --key-size 256 \
+            --key-file /dev/urandom up-swap "$SWAP_PART"
+        run_and_log mkswap /dev/mapper/up-swap
+        run_and_log swapon /dev/mapper/up-swap
+    else
+        run_and_log mkswap "$SWAP_PART"
+        run_and_log swapon "$SWAP_PART"
+    fi
 fi
 
 update_progress 6 "$PROGRESS_TOTAL" "Mounting partitions..."
-run_and_log mount "$ROOT_PART" /mnt
+run_and_log mount "$ROOT_MOUNT" /mnt
 run_and_log mkdir -p /mnt/boot
 
 if [ "$BOOT_MODE" = "uefi" ]; then
@@ -350,6 +367,19 @@ EOF
 
 # Save bootstrap state for welcome wizard
 echo "BOOTSTRAP_PACKAGE_COUNT=$BOOTSTRAP_PACKAGE_COUNT" > /mnt/root/up/.bootstrap-state
+if [ -n "${DISK_PASSPHRASE:-}" ]; then
+    up_luks_uuid "$ROOT_PART" > /mnt/root/up/.disk-encrypt
+    if [ "$SWAP_TYPE" = "partition" ] && [ -n "$SWAP_PART" ]; then
+        # Plain dm-crypt swap has no filesystem UUID. The partition UUID stays.
+        swap_partuuid=$(blkid -s PARTUUID -o value "$SWAP_PART" || true)
+        if [ -z "$swap_partuuid" ]; then
+            log_error "Could not read the swap partition UUID"
+            exit 1
+        fi
+        printf '%s\n' "$swap_partuuid" > /mnt/root/up/.swap-encrypt
+    fi
+fi
+unset DISK_PASSPHRASE
 
 # Verify setup.sh exists and is executable
 if [ ! -f "/mnt/root/up/setup.sh" ]; then

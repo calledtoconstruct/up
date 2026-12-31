@@ -243,6 +243,9 @@ if [[ "$SSH_SETUP" =~ ^[Yy][Ee][Ss]$ ]]; then
     SSH_PASSPHRASE=$(read_input "ssh_passphrase" "")
     
     log_info "Setting up SSH key authentication..."
+
+    # ssh-keygen is in openssh. A default install does not include that package.
+    pacman -S --noconfirm --needed openssh
     
     mkdir -p "/home/$USERNAME/.ssh"
     chmod 700 "/home/$USERNAME/.ssh"
@@ -269,6 +272,10 @@ if [[ "$SSH_SETUP" =~ ^[Yy][Ee][Ss]$ ]]; then
     else
         log_warning "⚠ SSH key generation failed"
     fi
+
+    # The firewall opens port 22 only after sshd is enabled.
+    systemctl enable sshd.service
+    bash "$UP_ROOT/configs/scripts/ssh-harden.sh"
 fi
 
 update_phase 12 "Up packages"
@@ -302,6 +309,8 @@ cp -a /root/up/.git /usr/local/share/up/ 2>/dev/null || true
 if [ -d /usr/local/share/up/.git ]; then
   git -C /usr/local/share/up config core.fileMode false 2>/dev/null || true
 fi
+chown -R root:root /usr/local/share/up
+chmod -R go-w /usr/local/share/up
 
 CONFIG_DIR="$UP_ROOT/configs"
 
@@ -357,7 +366,7 @@ rm -f /usr/share/xsessions/i3-with-shmconfig.desktop 2>/dev/null || true
 # Create LightDM theme config with group-writable permissions
 # Users in 'up' group can change themes without sudo
 mkdir -p "/etc/lightdm/lightdm-gtk-greeter.conf.d"
-install -d -m 775 -o root -g up /usr/share/backgrounds/up
+install -d -m 755 -o root -g root /usr/share/backgrounds/up
 if [ -f "$CONFIG_DIR/backgrounds/login.jpg" ]; then
   rm -f /usr/share/backgrounds/up/login.jpg
   install -m 644 "$CONFIG_DIR/backgrounds/login.jpg" /usr/share/backgrounds/up/login.jpg
@@ -562,6 +571,14 @@ else
         log_error "GRUB BIOS install failed on $DISK — system may be unbootable"
         exit 1
     fi
+fi
+
+# Encrypted root needs the encrypt hook and cryptdevice= before GRUB is written.
+if [ -f /root/up/.disk-encrypt ]; then
+  # shellcheck source=/dev/null
+  source "$UP_ROOT/configs/scripts/disk-encrypt.sh"
+  pacman -S --noconfirm --needed cryptsetup
+  up_enable_encrypted_boot "$(cat /root/up/.disk-encrypt)"
 fi
 
 # Generate GRUB configuration
