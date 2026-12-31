@@ -82,4 +82,16 @@ mapfile -t extended < <(sort "$RECORD")
 [ "${extended[0]}" = "Virtual-1" ] && [ "${extended[1]}" = "Virtual-2" ] && [ "${extended[2]}" = "Virtual-3" ] \
     || fail "extend bars were $(tr '\n' ' ' <"$RECORD")"
 
+pkill -u "$(id -u)" -x upquick >/dev/null 2>&1 || true
+sleep 0.2
+
+# A bar exports MONITOR for its own screen. A theme restart inherits that
+# value. The relaunch must still start one bar on every screen.
+MONITOR=Virtual-1 launch
+mapfile -t inherited < <(sort "$RECORD")
+[ "${#inherited[@]}" -eq 3 ] \
+    || fail "inherited MONITOR started ${#inherited[@]} bars: $(tr '\n' ' ' <"$RECORD")"
+[ "${inherited[0]}" = "Virtual-1" ] && [ "${inherited[1]}" = "Virtual-2" ] && [ "${inherited[2]}" = "Virtual-3" ] \
+    || fail "inherited MONITOR bars were $(tr '\n' ' ' <"$RECORD")"
+
 echo "polybar-launch-mirror: OK"

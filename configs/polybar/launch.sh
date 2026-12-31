@@ -170,9 +170,10 @@ if [ "${UP_POLYBAR_QUICK:-0}" != 1 ] \
     unset _i
 fi
 
-if [ -n "${MONITOR:-}" ]; then
-    export MONITOR
-elif command -v xrandr >/dev/null 2>&1; then
+# Each bar exports MONITOR for its own screen. A theme restart inherits that
+# value, and keeping it would start only that one bar.
+unset MONITOR
+if command -v xrandr >/dev/null 2>&1; then
     _xr=$(xrandr --query 2>/dev/null || true)
     _n=$(printf '%s\n' "$_xr" | grep -c ' connected' || true)
     if [ "${_n:-0}" -eq 1 ]; then
@@ -214,7 +215,7 @@ screen_ok() {
     return 0
 }
 
-# An explicit MONITOR pins one bar. Otherwise each connected screen gets one.
+# One connected screen is pinned above. Otherwise each connected screen gets one.
 collect_screens() {
     if [ -n "${MONITOR:-}" ]; then
         if screen_ok "$MONITOR"; then
