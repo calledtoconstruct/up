@@ -68,6 +68,38 @@ else
 	bad "cryptsetup is not available to the installer"
 fi
 
+# Arch's default initramfs uses systemd, which ignores the encrypt hook.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# shellcheck source=../../configs/scripts/disk-encrypt.sh
+source "$helper"
+mkinitcpio() { :; }
+enable() {
+	printf '%s\n' '#    HOOKS=(base systemd block sd-encrypt filesystems)' "$1" >"$tmp/hooks"
+	printf 'GRUB_CMDLINE_LINUX=""\n' >"$tmp/grub"
+	UP_MKINITCPIO_CONF="$tmp/hooks" UP_GRUB_DEFAULT="$tmp/grub" UP_CRYPTTAB="$tmp/crypttab" up_enable_encrypted_boot abcd-12
+}
+enable 'HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)' || true
+enable "$(grep '^HOOKS' "$tmp/hooks")" || true
+if grep -qx 'HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)' "$tmp/hooks" \
+	&& grep -qx 'GRUB_CMDLINE_LINUX="rd.luks.name=abcd-12=up-root root=/dev/mapper/up-root"' "$tmp/grub"; then
+	ok "a systemd initramfs unlocks the root with sd-encrypt"
+else
+	bad "a systemd initramfs cannot unlock the root"
+fi
+enable 'HOOKS=(base udev autodetect modconf block filesystems fsck)' || true
+if grep -q '^HOOKS=(.*block keyboard keymap encrypt filesystems' "$tmp/hooks" \
+	&& grep -q 'cryptdevice=UUID=abcd-12:up-root' "$tmp/grub"; then
+	ok "a udev initramfs unlocks the root with encrypt"
+else
+	bad "a udev initramfs cannot unlock the root"
+fi
+if enable 'HOOKS=(base systemd)' 2>/dev/null; then
+	bad "an install goes on when the unlock step cannot be added"
+else
+	ok "an install stops when the unlock step cannot be added"
+fi
+
 if [ "$fail" -eq 0 ]; then
 	echo "disk-encrypt: PASS"
 else

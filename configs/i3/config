@@ -62,6 +62,7 @@ exec --no-startup-id /usr/local/bin/up-idle-lock --login
 exec --no-startup-id /usr/local/share/up/configs/scripts/first-boot-notification.sh
 
 # Variables
+set $mod     Mod4
 set $term    alacritty
 set $menu    /usr/local/share/up/configs/scripts/system-menu.sh --page apps
 set $browser firefox

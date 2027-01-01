@@ -243,7 +243,7 @@ SSH_SETUP=$(read_input "ssh_setup" "no")
 if [[ "$SSH_SETUP" =~ ^[Yy][Ee][Ss]$ ]]; then
     update_progress 21 "$PROGRESS_TOTAL" "Setting up SSH authentication..."
     SSH_KEY_TYPE=$(read_input "ssh_key_type" "ed25519")
-    SSH_PASSPHRASE=$(read_input "ssh_passphrase" "")
+    SSH_PASSPHRASE=$(read_input "ssh_passphrase" "" "true")
     
     log_info "Setting up SSH key authentication..."
 

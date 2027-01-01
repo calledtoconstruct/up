@@ -21,8 +21,18 @@ Examples:
   up-refresh-config i3/config
   up-refresh-config polybar/config.ini
   up-refresh-config polybar/launch.sh
+  up-refresh-config keybindings   apply ~/.config/up/keybindings-overrides.toml
 EOF
     exit 1
+fi
+
+if [ "$config_file" = keybindings ]; then
+    # shellcheck source=../configs/scripts/keybinding-utils.sh
+    source "$UP_ROOT/configs/scripts/keybinding-utils.sh"
+    write_i3_keybindings_file "$HOME/.config/i3/keybindings.conf"
+    [ -z "${DISPLAY:-}" ] || i3-msg reload >/dev/null || true
+    echo "Keybindings applied."
+    exit 0
 fi
 
 default_config="$UP_ROOT/configs/$config_file"

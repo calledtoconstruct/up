@@ -46,6 +46,25 @@ else
 	bad "up-update does not configure up-pkgs"
 fi
 
+# up-update runs with set -e. A package that cannot be fetched must not stop
+# it before the configs are refreshed and the restart is offered.
+step=$(sed -n '/^echo "→ Installing missing default packages/,/^echo "→ Installing detected GPU/p' "$update" | sed '$d')
+if [ "$(
+	set +e
+	STEP="$step" bash -c '
+		set -euo pipefail
+		pacman() { return 1; }
+		up_clear_unowned_package_files() { :; }
+		essential_packages_for_machine() { echo base; }
+		SYSTEM_PACKAGES=a SHELL_TOOLS=b COSMETIC_PACKAGES=c UP_PACKAGES=d PACMAN_FAILED=0
+		eval "$STEP" >/dev/null
+		echo "went on, failed=$PACMAN_FAILED"' 2>/dev/null
+)" = "went on, failed=1" ]; then
+	ok "up-update goes on, and reports it, when a package cannot be installed"
+else
+	bad "a package that cannot be installed stops up-update half way"
+fi
+
 if grep -q 'yay -Sua' "$update"; then
 	bad "up-update still updates packages from the AUR"
 else

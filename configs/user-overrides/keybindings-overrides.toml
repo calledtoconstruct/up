@@ -1,6 +1,9 @@
 # Extra / replacement keybindings. Merged after configs/keybindings.toml.
-# up-update never overwrites this file.
+# up-update never overwrites this file. Apply a change with: up-refresh-config keybindings
 #
-# Example:
-# [bindings]
-# "mod+Shift+x" = "exec firefox"
+# A key that Up already uses is replaced. An empty command turns it off.
+#
+# [user_apps]
+# "Super+Shift+Y" = { desc = "Open VLC", command = "vlc" }
+# "Super+Shift+B" = { desc = "Open my browser", command = "chromium" }
+# "Super+Shift+X" = { desc = "", command = "" }

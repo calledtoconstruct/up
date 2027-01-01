@@ -33,9 +33,15 @@ chmod +x "$stage/iso-live.sh" "$stage/make-iso.sh" "$stage/install.sh" \
 xorriso -osirrox on -indev "$SRC" \
 	-extract /boot/syslinux/archiso_sys-linux.cfg "$work/syslinux.cfg" >/dev/null
 chmod u+w "$work/syslinux.cfg"
-python3 - "$work/syslinux.cfg" "$SCRIPT_ARG" <<'PY'
+# Each Arch ISO names itself by its build time. Read it instead of expecting one.
+SEARCH_ARG="$(grep -oE 'archisosearchuuid=[^[:space:]]+' "$work/syslinux.cfg" | sort -u || true)"
+if [ "$(printf '%s\n' "$SEARCH_ARG" | grep -c .)" -ne 1 ]; then
+	echo "Expected one archisosearchuuid in $SRC, found: ${SEARCH_ARG:-none}" >&2
+	exit 1
+fi
+python3 - "$work/syslinux.cfg" "$SCRIPT_ARG" "$SEARCH_ARG" <<'PY'
 import pathlib, sys
-path, script = sys.argv[1], sys.argv[2]
+path, script, old = sys.argv[1], sys.argv[2], sys.argv[3]
 text = pathlib.Path(path).read_text()
 text = text.replace(
     "MENU LABEL Arch Linux install medium (x86_64, BIOS)\n",
@@ -45,7 +51,6 @@ text = text.replace(
     "MENU LABEL Arch Linux install medium (x86_64, BIOS) with ^speech\n",
     "MENU LABEL Up Linux with ^speech\n",
 )
-old = "archisosearchuuid=2026-12-01-16-10-24-00"
 if script not in text:
     text = text.replace(old, old + " " + script)
 pathlib.Path(path).write_text(text)
@@ -54,10 +59,10 @@ if text.count(script) != 2:
 PY
 
 # UEFI menu lives in the appended FAT image. Keep that image the same size.
-python3 - "$SRC" "$work/efi.img" "$SCRIPT_ARG" <<'PY'
+python3 - "$SRC" "$work/efi.img" "$SCRIPT_ARG" "$SEARCH_ARG" <<'PY'
 import pathlib, struct, sys
 
-src, dest, script = sys.argv[1], sys.argv[2], sys.argv[3]
+src, dest, script, search = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 iso = pathlib.Path(src).read_bytes()
 # The EFI system partition is appended after the ISO. Its boot sector is the
 # last mkfs.fat / FAT32 header. Copies of the menu text also sit inside the
@@ -163,7 +168,7 @@ patched = 0
 def visit(ent, first, size):
     global patched
     body = read_chain(first, size)
-    if b"archisosearchuuid=2026-12-01-16-10-24-00" not in body:
+    if search.encode() not in body:
         return
     text = body.decode()
     text = text.replace(
@@ -176,8 +181,8 @@ def visit(ent, first, size):
     )
     if script not in text:
         text = text.replace(
-            "archisosearchuuid=2026-12-01-16-10-24-00",
-            "archisosearchuuid=2026-12-01-16-10-24-00 " + script,
+            search,
+            search + " " + script,
         )
     new = text.encode()
     capacity = ((size + cluster_size - 1) // cluster_size) * cluster_size

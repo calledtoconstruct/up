@@ -73,6 +73,7 @@ SYSTEM_PACKAGES="
     less which unzip zip man-db usbutils pciutils \
     xsettingsd inotify-tools \
     power-profiles-daemon \
+    mesa-utils \
     python \
     ffmpeg \
     gst-libav gst-plugin-pipewire gst-plugin-va \
@@ -903,7 +904,7 @@ EOF
 # Exports
 # =============================================================================
 export -f initialize_tracking
-export -f run_and_log run_pacman run_yay run_pacstrap_with_progress
+export -f _run_command_to_tui run_and_log run_pacman run_yay run_pacstrap_with_progress
 export -f set_status
 export -f log_install_progress
 export -f log_failure

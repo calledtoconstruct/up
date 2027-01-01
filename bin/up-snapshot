@@ -18,3 +18,23 @@ setup_timeshift_config
 comment="${UP_SNAPSHOT_COMMENT:-before up-update}"
 echo "→ Creating Timeshift snapshot: $comment"
 timeshift --create --comments "$comment" --tags D --scripted
+
+# Timeshift never removes a snapshot that has a comment, so these would pile
+# up until the disk is full, and then every update stops at its snapshot.
+# Only snapshots with this exact comment are counted and removed.
+keep="${UP_SNAPSHOT_KEEP:-5}"
+[[ "$keep" =~ ^[1-9][0-9]*$ ]] || keep=5
+mapfile -t ours < <(timeshift --list --scripted 2>/dev/null | awk -v want="$comment" '
+	$2 == ">" && $3 ~ /^[0-9]+-[0-9]+-[0-9]+_[0-9]+-[0-9]+-[0-9]+$/ {
+		name = $3
+		text = $0
+		sub(/^.*[0-9]_[0-9]+-[0-9]+-[0-9]+[[:space:]]+/, "", text)
+		sub(/^([OBHDWM][[:space:]]+)+/, "", text)
+		sub(/[[:space:]]+$/, "", text)
+		if (text == want) print name
+	}' | sort)
+for ((i = 0; i < ${#ours[@]} - keep; i++)); do
+	echo "→ Removing old snapshot ${ours[i]} (keeping the newest $keep)"
+	timeshift --delete --snapshot "${ours[i]}" --scripted \
+		|| echo "⚠ Could not remove snapshot ${ours[i]}"
+done
