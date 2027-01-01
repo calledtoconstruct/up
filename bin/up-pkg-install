@@ -5,8 +5,48 @@ set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
+# Refresh first so a stale database cannot name a replaced file.
+# If the refresh cannot reach a mirror and no database changed, install
+# from the local database. A refresh that changes a database and then
+# fails must stop. A refresh that succeeds still upgrades before the install.
+sync_stamp() {
+    local dir=${PACMAN_SYNC_DIR:-/var/lib/pacman/sync}
+    if [ ! -d "$dir" ]; then
+        echo missing
+        return 0
+    fi
+    local listing
+    if ! listing=$(find "$dir" -maxdepth 1 -type f -printf '%f %T@ %s\n' 2>/dev/null | sort); then
+        return 1
+    fi
+    printf '%s\n' "$listing"
+}
+
+install_pkgs() {
+    local before after
+    if ! before=$(sync_stamp); then
+        echo "Package list could not be read. Not installing."
+        return 1
+    fi
+    if ! sudo pacman -Sy; then
+        if ! after=$(sync_stamp); then
+            echo "Package list could not be read. Not installing."
+            return 1
+        fi
+        if [ "$before" != "$after" ]; then
+            echo "Package refresh failed after the package list changed. Not installing."
+            return 1
+        fi
+        echo "Package refresh failed. Installing from the local package list."
+        sudo pacman -S --needed --noconfirm "$@"
+        return
+    fi
+    sudo pacman -Syu --needed --noconfirm "$@"
+}
+
 if [ $# -gt 0 ]; then
-    exec sudo pacman -S --needed --noconfirm "$@"
+    install_pkgs "$@"
+    exit $?
 fi
 
 pick_packages() {
@@ -34,5 +74,5 @@ if [ ${#pkgs[@]} -eq 0 ] || [ -z "${pkgs[0]:-}" ]; then
 fi
 
 echo "Installing: ${pkgs[*]}"
-sudo pacman -S --needed --noconfirm "${pkgs[@]}"
+install_pkgs "${pkgs[@]}"
 echo "Done."

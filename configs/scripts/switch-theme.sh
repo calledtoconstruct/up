@@ -8,6 +8,7 @@ export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
 SCRIPT_DIR="$UP_ROOT/configs/scripts"
 source "$SCRIPT_DIR/theme-utils.sh"
+source "$SCRIPT_DIR/home-owner.sh"
 
 THEMES_DIR=$(get_themes_dir)
 
@@ -1621,10 +1622,11 @@ own_written_home_files() {
         "$HOME/.config/dunst" \
         "$HOME/.config/btop" \
         "$HOME/.config/gtk-3.0" \
-        "$HOME/.config/starship.toml"
+        "$HOME/.config/starship.toml" \
+        "$HOME/.cache"
     do
         [ -e "$p" ] || continue
-        chown -R "$owner" "$p" 2>/dev/null || true
+        repair_home_path "$p" "$owner" "$HOME"
     done
     if [ -f "$HOME/.config/polybar/config.ini" ]; then
         chmod 644 "$HOME/.config/polybar/config.ini" 2>/dev/null || true

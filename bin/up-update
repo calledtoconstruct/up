@@ -437,14 +437,17 @@ for user_home in /home/*; do
                 chmod 644 "$user_home/.config/polybar/config.ini" 2>/dev/null || true
                 chmod 755 "$user_home/.config/polybar/launch.sh" 2>/dev/null || true
             fi
+            # shellcheck source=/dev/null
+            source "$UP_ROOT/configs/scripts/home-owner.sh"
             for extra in \
                 "$user_home/.local/state/up" \
                 "$user_home/.local/share/applications" \
+                "$user_home/.cache" \
                 "$user_home/projects" \
                 "$user_home/financial-backups"
             do
                 [ -e "$extra" ] || continue
-                chown -R "$username:$username" "$extra" 2>/dev/null || true
+                repair_home_path "$extra" "$username:$username" "$user_home"
             done
         fi
     fi
