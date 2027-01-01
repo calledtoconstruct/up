@@ -437,6 +437,8 @@ for user_home in /home/*; do
                 chmod 644 "$user_home/.config/polybar/config.ini" 2>/dev/null || true
                 chmod 755 "$user_home/.config/polybar/launch.sh" 2>/dev/null || true
             fi
+            # shellcheck source=/dev/null
+            source "$UP_ROOT/configs/scripts/home-owner.sh"
             for extra in \
                 "$user_home/.local/state/up" \
                 "$user_home/.local/share/applications" \
@@ -445,18 +447,7 @@ for user_home in /home/*; do
                 "$user_home/financial-backups"
             do
                 [ -e "$extra" ] || continue
-                target=$extra
-                if [ -L "$extra" ]; then
-                    target=$(readlink -f "$extra" 2>/dev/null || true)
-                    if [ -z "$target" ] || [ "$target" = / ] || [ ! -d "$target" ]; then
-                        continue
-                    fi
-                    target_owner=$(stat -c '%U' "$target" 2>/dev/null || true)
-                    if [ "$target_owner" != "$username" ]; then
-                        continue
-                    fi
-                fi
-                chown -R "$username:$username" "$target" 2>/dev/null || true
+                repair_home_path "$extra" "$username:$username" "$user_home"
             done
         fi
     fi

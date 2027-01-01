@@ -6,10 +6,27 @@ set -euo pipefail
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
 # Refresh first so a stale database cannot name a replaced file.
-# If the refresh cannot reach a mirror, install from the local database.
-# A refresh that succeeds still upgrades before the install.
+# If the refresh cannot reach a mirror and no database changed, install
+# from the local database. A refresh that changes a database and then
+# fails must stop. A refresh that succeeds still upgrades before the install.
+sync_stamp() {
+    local dir=${PACMAN_SYNC_DIR:-/var/lib/pacman/sync}
+    if [ ! -d "$dir" ]; then
+        echo missing
+        return 0
+    fi
+    find "$dir" -maxdepth 1 -type f -printf '%f %T@ %s\n' | sort
+}
+
 install_pkgs() {
+    local before after
+    before=$(sync_stamp)
     if ! sudo pacman -Sy; then
+        after=$(sync_stamp)
+        if [ "$before" != "$after" ]; then
+            echo "Package refresh failed after the package list changed. Not installing."
+            return 1
+        fi
         echo "Package refresh failed. Installing from the local package list."
         sudo pacman -S --needed --noconfirm "$@"
         return

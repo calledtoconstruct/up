@@ -37,6 +37,8 @@ chown() {
 chmod() { :; }
 
 # shellcheck disable=SC1090
+# shellcheck disable=SC1091
+source "$ROOT/configs/scripts/home-owner.sh"
 eval "$(awk '/^own_written_home_files\(\)/,/^}/' "$ROOT/configs/scripts/switch-theme.sh")"
 HOME="$home" own_written_home_files
 if grep -Fq "$home/.cache" "$chown_log"; then
@@ -79,6 +81,58 @@ if awk '{print $NF}' "$chown_log" | grep -qx '/usr'; then
 else
     ok "theme ownership leaves a cache symlink to /usr alone"
 fi
+
+# A followed tree must not reassign files the account already owns.
+rm -f "$home/.cache"
+ln -s "$real_cache" "$home/.cache"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if grep -F -- '--from=root' "$chown_log" | grep -Fq "$real_cache" \
+    && grep -E '(^|[[:space:]])-h' "$chown_log" | grep -Fq "$real_cache"; then
+    ok "theme ownership repairs only root-owned files and does not follow a replaced path"
+else
+    bad "theme ownership reassigns a followed tree or follows a replaced path"
+    cat "$chown_log" || true
+fi
+
+# theme.conf, up-theme, and up-background are files. A symlink must still be repaired.
+theme_file="$tmp/dotfiles-up-theme"
+printf 'aetherweft\n' > "$theme_file"
+mkdir -p "$home/.config"
+ln -s "$theme_file" "$home/.config/up-theme"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if grep -Fq "$theme_file" "$chown_log"; then
+    ok "theme ownership repairs a symlinked up-theme file"
+else
+    bad "theme ownership leaves a symlinked up-theme file root-owned"
+    cat "$chown_log" || true
+fi
+
+# Root can create the relocated directory. Inside this home, give it back.
+inside_cache="$home/relocated-cache"
+mkdir -p "$inside_cache"
+rm -f "$home/.cache"
+ln -s "$inside_cache" "$home/.cache"
+: > "$chown_log"
+stat() {
+    if [ "${1:-}" = "-c" ] && [ "${2:-}" = "%U:%G" ] && [ "${3:-}" = "$home" ]; then
+        command stat -c '%U:%G' "$home"
+        return 0
+    fi
+    if [ "${1:-}" = "-c" ] && [ "${2:-}" = "%U" ] && [ "${3:-}" = "$inside_cache" ]; then
+        echo root
+        return 0
+    fi
+    command stat "$@"
+}
+HOME="$home" own_written_home_files
+if grep -Fq "$inside_cache" "$chown_log"; then
+    ok "theme ownership returns a root-created cache directory inside the home"
+else
+    bad "theme ownership skips a root-created cache directory inside the home"
+    cat "$chown_log" || true
+fi
 unset -f id stat chown chmod
 
 if grep -Fq '.cache' "$ROOT/bin/up-update"; then
@@ -86,7 +140,7 @@ if grep -Fq '.cache' "$ROOT/bin/up-update"; then
 else
     bad "up-update does not return ~/.cache to the account owner"
 fi
-if awk '/for extra in/,/^[[:space:]]*done/' "$ROOT/bin/up-update" | grep -q 'readlink -f'; then
+if awk '/for extra in/,/^[[:space:]]*done/' "$ROOT/bin/up-update" | grep -q 'repair_home_path'; then
     ok "up-update follows a symlinked home path before chown"
 else
     bad "up-update chowns a symlinked ~/.cache without following it"
@@ -161,6 +215,31 @@ if PATH="$bin:/usr/bin:/bin" "$ROOT/bin/up-pkg-install" demo-pkg >/dev/null \
 else
     bad "a failed refresh stops a cached package install"
     cat "$pacman_log" || true
+fi
+
+# A refresh that updated a database and then failed must not install from the mixed list.
+sync_dir="$tmp/sync"
+mkdir -p "$sync_dir"
+printf 'old\n' > "$sync_dir/core.db"
+cat > "$bin/pacman" << EOF
+#!/bin/bash
+printf '%s\n' "\$*" >> "$pacman_log"
+if [ "\${1:-}" = "-Sy" ]; then
+    printf 'new\n' > "$sync_dir/core.db"
+    exit 1
+fi
+exit 0
+EOF
+chmod +x "$bin/pacman"
+: > "$pacman_log"
+if PACMAN_SYNC_DIR="$sync_dir" PATH="$bin:/usr/bin:/bin" "$ROOT/bin/up-pkg-install" demo-pkg >/dev/null; then
+    bad "a partial refresh still installed the package"
+    cat "$pacman_log" || true
+elif grep -Eq -- '(^|[[:space:]])-S --needed --noconfirm demo-pkg$' "$pacman_log"; then
+    bad "a partial refresh fell back to a local install"
+    cat "$pacman_log" || true
+else
+    ok "a partial refresh does not install from a mixed package list"
 fi
 
 # A refresh that worked and an upgrade that failed must not install anyway.
