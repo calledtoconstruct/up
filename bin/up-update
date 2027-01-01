@@ -440,6 +440,7 @@ for user_home in /home/*; do
             for extra in \
                 "$user_home/.local/state/up" \
                 "$user_home/.local/share/applications" \
+                "$user_home/.cache" \
                 "$user_home/projects" \
                 "$user_home/financial-backups"
             do

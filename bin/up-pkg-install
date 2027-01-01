@@ -6,7 +6,9 @@ set -euo pipefail
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
 if [ $# -gt 0 ]; then
-    exec sudo pacman -S --needed --noconfirm "$@"
+    # A stale database names a package file the mirror has already replaced.
+    # -Sy without -u would install against newer libraries and leave a partial upgrade.
+    exec sudo pacman -Syu --needed --noconfirm "$@"
 fi
 
 pick_packages() {
@@ -34,5 +36,5 @@ if [ ${#pkgs[@]} -eq 0 ] || [ -z "${pkgs[0]:-}" ]; then
 fi
 
 echo "Installing: ${pkgs[*]}"
-sudo pacman -S --needed --noconfirm "${pkgs[@]}"
+sudo pacman -Syu --needed --noconfirm "${pkgs[@]}"
 echo "Done."
