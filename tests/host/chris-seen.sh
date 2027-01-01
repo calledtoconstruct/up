@@ -35,6 +35,7 @@ chown() {
     printf '%s\n' "$*" >> "$chown_log"
 }
 chmod() { :; }
+export UP_HOME_OWNER_TRACE="$chown_log"
 
 # shellcheck disable=SC1090
 # shellcheck disable=SC1091
@@ -82,18 +83,35 @@ else
     ok "theme ownership leaves a cache symlink to /usr alone"
 fi
 
-# A followed tree must not reassign files the account already owns.
+# An intermediate symlink must not be followed. A parent swapped after the
+# check would otherwise land the repair on a system file.
+hop="$tmp/hop"
+ln -s "$real_cache" "$hop"
 rm -f "$home/.cache"
-ln -s "$real_cache" "$home/.cache"
+ln -s "$hop" "$home/.cache"
 : > "$chown_log"
 HOME="$home" own_written_home_files
-if grep -F -- '--from=root' "$chown_log" | grep -Fq "$real_cache" \
-    && grep -E '(^|[[:space:]])-h' "$chown_log" | grep -Fq "$real_cache"; then
-    ok "theme ownership repairs only root-owned files and does not follow a replaced path"
+if grep -Fq "$real_cache" "$chown_log"; then
+    bad "theme ownership follows an intermediate symlink"
+    cat "$chown_log" || true
 else
-    bad "theme ownership reassigns a followed tree or follows a replaced path"
+    ok "theme ownership does not follow an intermediate symlink"
+fi
+
+# A relocated cache the account owns stays repairable under /var/tmp.
+var_cache="/var/tmp/up-cache-test-$$"
+mkdir -p "$var_cache"
+rm -f "$home/.cache"
+ln -s "$var_cache" "$home/.cache"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if grep -Fq "$var_cache" "$chown_log"; then
+    ok "theme ownership repairs an owned cache under /var/tmp"
+else
+    bad "theme ownership skips an owned cache under /var/tmp"
     cat "$chown_log" || true
 fi
+rm -rf "$var_cache"
 
 # theme.conf, up-theme, and up-background are files. A symlink must still be repaired.
 theme_file="$tmp/dotfiles-up-theme"
@@ -241,6 +259,29 @@ elif grep -Eq -- '(^|[[:space:]])-S --needed --noconfirm demo-pkg$' "$pacman_log
 else
     ok "a partial refresh does not install from a mixed package list"
 fi
+
+# An unreadable sync directory must not look like an unchanged refresh.
+chmod 000 "$sync_dir"
+cat > "$bin/pacman" << EOF
+#!/bin/bash
+printf '%s\n' "\$*" >> "$pacman_log"
+if [ "\${1:-}" = "-Sy" ]; then
+    exit 1
+fi
+exit 0
+EOF
+chmod +x "$bin/pacman"
+: > "$pacman_log"
+if PACMAN_SYNC_DIR="$sync_dir" PATH="$bin:/usr/bin:/bin" "$ROOT/bin/up-pkg-install" demo-pkg >/dev/null; then
+    bad "an unreadable sync directory still installed the package"
+    cat "$pacman_log" || true
+elif grep -Eq -- '(^|[[:space:]])-S --needed --noconfirm demo-pkg$' "$pacman_log"; then
+    bad "an unreadable sync directory fell back to a local install"
+    cat "$pacman_log" || true
+else
+    ok "an unreadable sync directory does not install from the local list"
+fi
+chmod 700 "$sync_dir"
 
 # A refresh that worked and an upgrade that failed must not install anyway.
 cat > "$bin/pacman" << EOF
