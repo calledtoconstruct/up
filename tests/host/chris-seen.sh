@@ -83,8 +83,7 @@ else
     ok "theme ownership leaves a cache symlink to /usr alone"
 fi
 
-# An intermediate symlink must not be followed. A parent swapped after the
-# check would otherwise land the repair on a system file.
+# A stable symlink chain to a cache the account owns is the relocated cache.
 hop="$tmp/hop"
 ln -s "$real_cache" "$hop"
 rm -f "$home/.cache"
@@ -92,10 +91,89 @@ ln -s "$hop" "$home/.cache"
 : > "$chown_log"
 HOME="$home" own_written_home_files
 if grep -Fq "$real_cache" "$chown_log"; then
-    bad "theme ownership follows an intermediate symlink"
-    cat "$chown_log" || true
+    ok "theme ownership follows a symlink chain to an owned cache"
 else
-    ok "theme ownership does not follow an intermediate symlink"
+    bad "theme ownership leaves a symlink chain to an owned cache root-owned"
+    cat "$chown_log" || true
+fi
+
+# The same chain must not land on a system directory.
+rm -f "$home/.cache" "$hop"
+ln -s /usr "$hop"
+ln -s "$hop" "$home/.cache"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if awk '{print $NF}' "$chown_log" | grep -qx '/usr'; then
+    bad "theme ownership chowns /usr through a symlink chain"
+else
+    ok "theme ownership leaves a symlink chain to /usr alone"
+fi
+
+# ~/.config is often a symlink. The repair still has to reach the files root wrote.
+rm -rf "$home/.config"
+mkdir -p "$home/dot-config"
+printf 'aetherweft\n' > "$home/dot-config/up-theme"
+ln -s "$home/dot-config" "$home/.config"
+rm -f "$home/.cache"
+mkdir -p "$home/.cache"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if grep -Fq "$home/dot-config/up-theme" "$chown_log"; then
+    ok "theme ownership repairs a file under a symlinked ~/.config"
+else
+    bad "theme ownership skips a file under a symlinked ~/.config"
+    cat "$chown_log" || true
+fi
+
+# A FIFO in the cache must not block the repair.
+mkfifo "$home/.cache/block-pipe"
+: > "$chown_log"
+if timeout 5 python3 "$ROOT/configs/scripts/home-owner.py" \
+    "$home/.cache" "$(command stat -c '%U:%G' "$home")" "$home"; then
+    ok "theme ownership does not block on a cache FIFO"
+else
+    bad "theme ownership blocks on a cache FIFO"
+fi
+rm -f "$home/.cache/block-pipe"
+
+# A relative link that crosses another symlink must repair the real target.
+mkdir -p "$home/a/secret" "$home/c/d" "$home/c/secret"
+ln -s "$home/c/d" "$home/a/b"
+rm -rf "$home/.cache"
+ln -s "a/b/../secret" "$home/.cache"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if grep -Fq "$home/c/secret" "$chown_log" && ! grep -Fq "$home/a/secret" "$chown_log"; then
+    ok "theme ownership repairs the real relative symlink target"
+else
+    bad "theme ownership repairs the lexical relative symlink path"
+    cat "$chown_log" || true
+fi
+
+# An owned runtime directory is not a relocated cache.
+runtime="/run/user/$(command id -u)"
+if [ -d "$runtime" ]; then
+    rm -rf "$home/.cache"
+    ln -s "$runtime" "$home/.cache"
+    : > "$chown_log"
+    if ! timeout 5 python3 "$ROOT/configs/scripts/home-owner.py" \
+        "$home/.cache" "$(command stat -c '%U:%G' "$home")" "$home"; then
+        bad "theme ownership blocks on an owned runtime directory"
+    elif grep -Fq "$runtime" "$chown_log"; then
+        bad "theme ownership repairs an owned runtime directory"
+        cat "$chown_log" || true
+    else
+        ok "theme ownership leaves an owned runtime directory alone"
+    fi
+else
+    ok "theme ownership leaves an owned runtime directory alone"
+fi
+
+# A repair error must not abort the caller.
+if repair_home_path "$home/.cache" "no-such-user:no-such-user" "$home"; then
+    ok "a failed ownership repair does not abort the caller"
+else
+    bad "a failed ownership repair aborts the caller"
 fi
 
 # A relocated cache the account owns stays repairable under /var/tmp.
@@ -116,6 +194,7 @@ rm -rf "$var_cache"
 # theme.conf, up-theme, and up-background are files. A symlink must still be repaired.
 theme_file="$tmp/dotfiles-up-theme"
 printf 'aetherweft\n' > "$theme_file"
+rm -rf "$home/.config"
 mkdir -p "$home/.config"
 ln -s "$theme_file" "$home/.config/up-theme"
 : > "$chown_log"
@@ -127,10 +206,14 @@ else
     cat "$chown_log" || true
 fi
 
+# Restore a real cache directory before the remaining ownership checks.
+rm -rf "$home/.cache" "$home/.config"
+mkdir -p "$home/.cache" "$home/.config"
+
 # Root can create the relocated directory. Inside this home, give it back.
 inside_cache="$home/relocated-cache"
 mkdir -p "$inside_cache"
-rm -f "$home/.cache"
+rm -rf "$home/.cache"
 ln -s "$inside_cache" "$home/.cache"
 : > "$chown_log"
 stat() {

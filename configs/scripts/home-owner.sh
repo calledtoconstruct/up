@@ -7,5 +7,5 @@ repair_home_path() {
     local path=$1 owner=$2 home=$3
     local helper
     helper=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-    python3 "$helper/home-owner.py" "$path" "$owner" "$home"
+    python3 "$helper/home-owner.py" "$path" "$owner" "$home" || true
 }

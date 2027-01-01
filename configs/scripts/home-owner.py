@@ -16,21 +16,43 @@ def trace(path: str) -> None:
         handle.write(path + "\n")
 
 
-def open_walk(path: str) -> int:
-    """Open an absolute path. Any symlink component fails the open."""
-    if path == "/":
-        return os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+def fd_path(fd: int) -> str:
+    return os.readlink(f"/proc/self/fd/{fd}")
+
+
+def open_dir(path: str) -> int:
+    return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+
+
+def resolve_fd(path: str) -> int:
+    """Open an absolute path, following symlinks one component at a time."""
     if not path.startswith("/"):
         raise OSError("path is not absolute")
-    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-    parts = [part for part in path.split("/") if part]
-    if any(part in (".", "..") for part in parts):
-        os.close(fd)
-        raise OSError("path is not normalized")
+    fd = open_dir("/")
+    pending = [part for part in path.split("/") if part and part != "."]
+    follows = 0
     try:
-        for index, part in enumerate(parts):
-            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
-            if index != len(parts) - 1:
+        while pending:
+            part = pending.pop(0)
+            if part == "..":
+                parent = os.open("..", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=fd)
+                os.close(fd)
+                fd = parent
+                continue
+            info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISLNK(info.st_mode):
+                follows += 1
+                if follows > 40:
+                    raise OSError("too many symlinks")
+                raw = os.readlink(part, dir_fd=fd)
+                extra = [item for item in raw.split("/") if item and item != "."]
+                if raw.startswith("/"):
+                    os.close(fd)
+                    fd = open_dir("/")
+                pending = extra + pending
+                continue
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+            if pending:
                 flags |= os.O_DIRECTORY
             nxt = os.open(part, flags, dir_fd=fd)
             os.close(fd)
@@ -45,6 +67,45 @@ def inside(home: str, path: str) -> bool:
     return path == home or path.startswith(home + "/")
 
 
+def system_path(path: str) -> bool:
+    if path == "/run/media" or path.startswith("/run/media/"):
+        return False
+    if path in {
+        "/",
+        "/bin",
+        "/boot",
+        "/dev",
+        "/etc",
+        "/lib",
+        "/lib64",
+        "/proc",
+        "/root",
+        "/run",
+        "/sbin",
+        "/sys",
+        "/usr",
+        "/var",
+    }:
+        return True
+    prefixes = (
+        "/bin/",
+        "/boot/",
+        "/dev/",
+        "/etc/",
+        "/lib/",
+        "/lib64/",
+        "/proc/",
+        "/root/",
+        "/run/",
+        "/sbin/",
+        "/sys/",
+        "/usr/",
+    )
+    if path.startswith(prefixes):
+        return True
+    return path.startswith("/var/") and path != "/var/tmp" and not path.startswith("/var/tmp/")
+
+
 def repair_fd(fd: int, uid: int, gid: int) -> None:
     info = os.fstat(fd)
     if info.st_uid == 0:
@@ -55,7 +116,7 @@ def repair_fd(fd: int, uid: int, gid: int) -> None:
         try:
             child = os.open(
                 name,
-                os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                 dir_fd=fd,
             )
         except OSError:
@@ -67,7 +128,7 @@ def repair_fd(fd: int, uid: int, gid: int) -> None:
 
 
 def allowed(home: str, target: str, fd: int, uid: int) -> bool:
-    if target == "/":
+    if target == "/" or system_path(target):
         return False
     if inside(home, target):
         return True
@@ -79,50 +140,25 @@ def main() -> int:
     user, group = owner.split(":", 1)
     uid = pwd.getpwnam(user).pw_uid
     gid = grp.getgrnam(group).gr_gid
-    home = os.path.normpath(home)
-    path = os.path.normpath(path)
-
-    parent_name = os.path.dirname(path)
-    base = os.path.basename(path)
+    home_fd = resolve_fd(home)
     try:
-        parent_fd = open_walk(parent_name)
-    except OSError:
-        return 0
-    try:
+        home_real = fd_path(home_fd)
+        target_fd = resolve_fd(path)
         try:
-            link_fd = os.open(
-                base,
-                os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC,
-                dir_fd=parent_fd,
-            )
-        except OSError:
-            return 0
-        try:
-            info = os.fstat(link_fd)
-            if stat.S_ISLNK(info.st_mode):
-                raw = os.readlink(base, dir_fd=parent_fd)
-                target = raw if raw.startswith("/") else os.path.join(parent_name, raw)
-                target = os.path.normpath(target)
-            else:
-                target = path
+            target = fd_path(target_fd)
+            if not allowed(home_real, target, target_fd, uid):
+                return 0
+            repair_fd(target_fd, uid, gid)
+            trace(target)
         finally:
-            os.close(link_fd)
+            os.close(target_fd)
     finally:
-        os.close(parent_fd)
-
-    try:
-        target_fd = open_walk(target)
-    except OSError:
-        return 0
-    try:
-        if not allowed(home, target, target_fd, uid):
-            return 0
-        repair_fd(target_fd, uid, gid)
-        trace(target)
-    finally:
-        os.close(target_fd)
+        os.close(home_fd)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:
+        sys.exit(0)
