@@ -163,6 +163,14 @@ EOF
 
 xlibre_ok=false
 xlibre_attempt=0
+if [ "$(up_machine_arch)" != x86_64 ]; then
+  # XLibre publishes x86_64 packages only. Arch Linux ARM signs with its own keys.
+  log_info "No XLibre packages for $(up_machine_arch)"
+  run_and_log pacman-key --init || true
+  run_and_log pacman-key --populate archlinuxarm || true
+  xlibre_ok=false
+  xlibre_attempt=3
+fi
 while [ $xlibre_attempt -lt 3 ]; do
   xlibre_attempt=$((xlibre_attempt + 1))
   log_info "XLibre repository setup attempt $xlibre_attempt/3..."
@@ -558,11 +566,26 @@ PARTITION_TABLE_TYPE="gpt"
 
 # Install GRUB based on boot mode — essential: do not swallow failures
 if [ "$BOOT_MODE" = "uefi" ]; then
-    if ! run_and_log grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB; then
+    GRUB_TARGET=x86_64-efi
+    if [ "$(up_machine_arch)" = aarch64 ]; then
+        GRUB_TARGET=arm64-efi
+        # Arch Linux ARM names its kernel /boot/Image, which grub-mkconfig does not look for.
+        install -Dm755 "$UP_ROOT/configs/pacman/up-arm-kernel" /usr/local/lib/up/arm-kernel
+        install -Dm644 "$UP_ROOT/configs/pacman/up-arm-kernel.hook" /etc/pacman.d/hooks/95-up-arm-kernel.hook
+        run_and_log /usr/local/lib/up/arm-kernel
+    elif [ "$(up_machine_arch)" != x86_64 ]; then
+        log_error "No GRUB target for $(up_machine_arch)."
+        exit 1
+    fi
+    if ! run_and_log grub-install --target="$GRUB_TARGET" --efi-directory=/boot --bootloader-id=GRUB; then
         log_error "GRUB EFI install failed — system may be unbootable"
         exit 1
     fi
 else
+    if [ "$(up_machine_arch)" != x86_64 ]; then
+        log_error "BIOS boot is only for x86_64. Start the installer in UEFI mode."
+        exit 1
+    fi
     # DISK must come from .boot-config written by bootstrap
     if [ -z "${DISK:-}" ]; then
         log_error "DISK not set for BIOS GRUB install (missing .boot-config?)"

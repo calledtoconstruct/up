@@ -109,6 +109,19 @@ cd /root/up
 ./install.sh
 ```
 
+### From Arch Linux ARM
+
+A 64-bit ARM machine uses Arch Linux ARM. There is no ARM Up ISO. Start from an Arch Linux ARM system that already boots with UEFI and has a network, then install onto the disk the same way:
+
+```bash
+pacman -Sy --needed --noconfirm git arch-install-scripts
+git clone https://github.com/calledtoconstruct/up.git /root/up
+cd /root/up
+./install.sh
+```
+
+The ARM install uses `linux-aarch64`, stock Xorg, and GRUB for UEFI. Start the machine in UEFI mode. BIOS boot is only for x86_64. UpQuick and the other Up packages install from the aarch64 `up-pkgs` release.
+
 ### After Installation
 
 1. Reboot when prompted (or `reboot` from the ISO).

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Gives Arch Linux ARM's kernel the name GRUB looks for.
+boot="${UP_BOOT_DIR:-/boot}"
+[ -f "$boot/Image" ] || exit 0
+cp -f "$boot/Image" "$boot/vmlinuz-linux.new" && mv -f "$boot/vmlinuz-linux.new" "$boot/vmlinuz-linux"

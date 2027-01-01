@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = boot/Image
+
+[Action]
+Description = Naming the kernel for GRUB...
+When = PostTransaction
+Exec = /usr/local/lib/up/arm-kernel
