@@ -5,10 +5,19 @@ set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
+# Refresh and upgrade first so a stale database cannot name a replaced file.
+# If the refresh cannot reach a mirror, install from the local database.
+install_pkgs() {
+    if sudo pacman -Syu --needed --noconfirm "$@"; then
+        return 0
+    fi
+    echo "Package refresh failed. Installing from the local package list."
+    sudo pacman -S --needed --noconfirm "$@"
+}
+
 if [ $# -gt 0 ]; then
-    # A stale database names a package file the mirror has already replaced.
-    # -Sy without -u would install against newer libraries and leave a partial upgrade.
-    exec sudo pacman -Syu --needed --noconfirm "$@"
+    install_pkgs "$@"
+    exit $?
 fi
 
 pick_packages() {
@@ -36,5 +45,5 @@ if [ ${#pkgs[@]} -eq 0 ] || [ -z "${pkgs[0]:-}" ]; then
 fi
 
 echo "Installing: ${pkgs[*]}"
-sudo pacman -Syu --needed --noconfirm "${pkgs[@]}"
+install_pkgs "${pkgs[@]}"
 echo "Done."

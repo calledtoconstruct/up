@@ -1625,7 +1625,15 @@ own_written_home_files() {
         "$HOME/.cache"
     do
         [ -e "$p" ] || continue
-        chown -R "$owner" "$p" 2>/dev/null || true
+        target=$p
+        if [ -L "$p" ]; then
+            target=$(readlink -f "$p" 2>/dev/null || true)
+            # A cache link to / would otherwise chown the whole machine.
+            if [ -z "$target" ] || [ "$target" = / ] || [ ! -d "$target" ]; then
+                continue
+            fi
+        fi
+        chown -R "$owner" "$target" 2>/dev/null || true
     done
     if [ -f "$HOME/.config/polybar/config.ini" ]; then
         chmod 644 "$HOME/.config/polybar/config.ini" 2>/dev/null || true

@@ -445,7 +445,14 @@ for user_home in /home/*; do
                 "$user_home/financial-backups"
             do
                 [ -e "$extra" ] || continue
-                chown -R "$username:$username" "$extra" 2>/dev/null || true
+                target=$extra
+                if [ -L "$extra" ]; then
+                    target=$(readlink -f "$extra" 2>/dev/null || true)
+                    if [ -z "$target" ] || [ "$target" = / ] || [ ! -d "$target" ]; then
+                        continue
+                    fi
+                fi
+                chown -R "$username:$username" "$target" 2>/dev/null || true
             done
         fi
     fi

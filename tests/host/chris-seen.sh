@@ -38,18 +38,46 @@ chmod() { :; }
 # shellcheck disable=SC1090
 eval "$(awk '/^own_written_home_files\(\)/,/^}/' "$ROOT/configs/scripts/switch-theme.sh")"
 HOME="$home" own_written_home_files
-unset -f id stat chown chmod
-
 if grep -Fq "$home/.cache" "$chown_log"; then
     ok "theme ownership returns ~/.cache to the home owner"
 else
     bad "theme ownership leaves ~/.cache with the root writer"
 fi
 
+# A relocated cache is a symlink. chown -R does not enter it.
+real_cache="$tmp/real-cache"
+mkdir -p "$real_cache/starship"
+rm -rf "$home/.cache"
+ln -s "$real_cache" "$home/.cache"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if grep -Fq "$real_cache" "$chown_log"; then
+    ok "theme ownership follows a symlinked ~/.cache"
+else
+    bad "theme ownership leaves a symlinked ~/.cache root-owned"
+fi
+
+# A cache symlink to / must not hand the whole filesystem to the account.
+rm -f "$home/.cache"
+ln -s / "$home/.cache"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if awk '{print $NF}' "$chown_log" | grep -qx '/'; then
+    bad "theme ownership chowns / through a cache symlink"
+else
+    ok "theme ownership does not chown / through a cache symlink"
+fi
+unset -f id stat chown chmod
+
 if grep -Fq '.cache' "$ROOT/bin/up-update"; then
     ok "up-update returns ~/.cache to the account owner"
 else
     bad "up-update does not return ~/.cache to the account owner"
+fi
+if awk '/for extra in/,/^[[:space:]]*done/' "$ROOT/bin/up-update" | grep -q 'readlink -f'; then
+    ok "up-update follows a symlinked home path before chown"
+else
+    bad "up-update chowns a symlinked ~/.cache without following it"
 fi
 
 bin="$tmp/bin"
@@ -96,6 +124,30 @@ if grep -Eq -- '(^|[[:space:]])-Syu([[:space:]]|$)' "$pacman_log"; then
     ok "picked package install refreshes and upgrades first"
 else
     bad "picked package install does not refresh the package list"
+    cat "$pacman_log" || true
+fi
+
+# Offline, or one unreachable repo, makes -Syu fail. A cached package
+# should still install from the local database.
+cat > "$bin/pacman" << EOF
+#!/bin/bash
+printf '%s\n' "\$*" >> "$pacman_log"
+if [ "\${1:-}" = "-Slq" ]; then
+    echo demo-pkg
+    exit 0
+fi
+if [ "\${1:-}" = "-Syu" ]; then
+    exit 1
+fi
+exit 0
+EOF
+chmod +x "$bin/pacman"
+: > "$pacman_log"
+if PATH="$bin:/usr/bin:/bin" "$ROOT/bin/up-pkg-install" demo-pkg >/dev/null \
+    && grep -Eq -- '(^|[[:space:]])-S --needed --noconfirm demo-pkg$' "$pacman_log"; then
+    ok "a cached install continues when the package refresh fails"
+else
+    bad "a failed refresh stops a cached package install"
     cat "$pacman_log" || true
 fi
 
