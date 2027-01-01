@@ -125,6 +125,12 @@ if [ -n "$refuse_line" ] && [ -n "$part_line" ] && [ "$refuse_line" -lt "$part_l
 else
 	bad "bootstrap does not refuse ARM BIOS before partitioning"
 fi
+# install.sh and the input pane wait for install_failed.txt or install_cancelled.txt.
+if awk '/Start the installer in UEFI mode/,/exit 1/' "$boot" | grep -q 'install_failed.txt'; then
+	ok "ARM BIOS refusal tells the installer the install failed"
+else
+	bad "ARM BIOS refusal exits without a failure marker"
+fi
 
 hook="$ROOT/configs/pacman/up-arm-kernel"
 if [ -x "$hook" ]; then
