@@ -24,8 +24,9 @@ id() {
     command id "$@"
 }
 stat() {
+    # The temp home is owned by whoever runs the test. Do not pretend it is joseph.
     if [ "${1:-}" = "-c" ] && [ "${2:-}" = "%U:%G" ] && [ "${3:-}" = "$home" ]; then
-        echo "joseph:joseph"
+        command stat -c '%U:%G' "$home"
         return 0
     fi
     command stat "$@"
