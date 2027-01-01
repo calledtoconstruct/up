@@ -14,10 +14,20 @@ PACKAGE_GROUPS_LOADED=1
 # Package Categories
 # =============================================================================
 
+# The installer host tests set UP_MACHINE_ARCH. A real install uses uname.
+up_machine_arch() {
+    printf '%s\n' "${UP_MACHINE_ARCH:-$(uname -m)}"
+}
+
 # Bootstrap packages - minimal set installed by pacstrap during base system setup
 # These are the core packages needed to get the system bootable
 BOOTSTRAP_PACKAGES="base linux linux-firmware networkmanager git sudo"
 BOOTSTRAP_PACKAGE_COUNT=6
+# Arch Linux ARM names its kernel differently and signs with its own keys.
+if [ "$(up_machine_arch)" = aarch64 ]; then
+    BOOTSTRAP_PACKAGES="base linux-aarch64 linux-firmware networkmanager git sudo archlinuxarm-keyring"
+    BOOTSTRAP_PACKAGE_COUNT=7
+fi
 
 # Essential packages - installation failure stops the process
 # These are required for a functional desktop environment
