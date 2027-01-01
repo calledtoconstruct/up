@@ -70,6 +70,8 @@ def inside(home: str, path: str) -> bool:
 def system_path(path: str) -> bool:
     if path == "/run/media" or path.startswith("/run/media/"):
         return False
+    if path == "/dev/shm" or path.startswith("/dev/shm/"):
+        return False
     if path in {
         "/",
         "/bin",

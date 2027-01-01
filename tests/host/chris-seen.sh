@@ -191,6 +191,21 @@ else
 fi
 rm -rf "$var_cache"
 
+# A relocated cache the account owns stays repairable under /dev/shm.
+shm_cache="/dev/shm/up-cache-test-$$"
+mkdir -p "$shm_cache"
+rm -f "$home/.cache"
+ln -s "$shm_cache" "$home/.cache"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if grep -Fq "$shm_cache" "$chown_log"; then
+    ok "theme ownership repairs an owned cache under /dev/shm"
+else
+    bad "theme ownership skips an owned cache under /dev/shm"
+    cat "$chown_log" || true
+fi
+rm -rf "$shm_cache"
+
 # theme.conf, up-theme, and up-background are files. A symlink must still be repaired.
 theme_file="$tmp/dotfiles-up-theme"
 printf 'aetherweft\n' > "$theme_file"
