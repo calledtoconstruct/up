@@ -277,7 +277,24 @@ generate_help_text() {
     # command is ignored. An empty command removes the key from the help.
     local effective
     effective=$(get_merged_keybindings | awk '
+        function normalize_key(key,    n, parts, i, p, out, sep) {
+            n = split(key, parts, "+")
+            out = ""
+            sep = ""
+            for (i = 1; i <= n; i++) {
+                p = parts[i]
+                if (p == "Super")      p = "Mod4"
+                else if (p == "Alt")   p = "Mod1"
+                else if (p == "Space") p = "space"
+                else if (p == ";")     p = "semicolon"
+                else if (p ~ /^[A-Za-z]$/) p = tolower(p)
+                out = out sep p
+                sep = "+"
+            }
+            return out
+        }
         function chord_id(key,    n, parts, i, j, t, out) {
+            key = normalize_key(key)
             n = split(key, parts, "+")
             for (i = 1; i < n; i++)
                 for (j = i + 1; j < n; j++)
@@ -320,13 +337,22 @@ generate_help_text() {
             if (!has_command($0)) next
             key = $1
             gsub(/"/, "", key)
-            id = chord_id(key)
+            mode = quoted($0, "mode")
+            rel = (quoted($0, "release") == "yes") ? "release" : ""
+            id = mode "|" rel "|" chord_id(key)
             cmd = quoted($0, "command")
+            desc = quoted($0, "desc")
+            # Release lines often have no description. They are not help rows,
+            # and they must not replace the press binding of the same key.
+            if (rel != "" && desc == "") next
             if (cmd == "") {
                 delete kept[id]
                 next
             }
-            desc = quoted($0, "desc")
+            if (desc == "" && id in kept) {
+                split(kept[id], prev, "\t")
+                desc = prev[3]
+            }
             if (!(id in kept)) order[++count] = id
             kept[id] = section "\t" key "\t" desc
         }

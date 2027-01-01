@@ -211,6 +211,54 @@ else
 fi
 rm -f "$incomplete" "$incomplete_out" "$help_out"
 
+# Help has to keep the press binding when a release line uses the same key,
+# and it has to keep a mode binding separate from the global key.
+stock_help="$tmp/stock-help.txt"
+if generate_help_text plain >"$stock_help" \
+    && grep -q 'Switch to workspace 1' "$stock_help" \
+    && grep -q 'Move to workspace 1' "$stock_help" \
+    && grep -q 'Enter resize mode' "$stock_help" \
+    && grep -q 'Exit resize mode' "$stock_help"; then
+    ok "help keeps workspace keys and both resize-mode lines"
+else
+    bad "help drops a workspace key or a resize-mode line"
+    grep -E 'workspace 1|resize mode' "$stock_help" || true
+fi
+
+# An override can spell the same chord differently from the stock file.
+mkdir -p "$tmp/.config/up"
+cat >"$tmp/.config/up/keybindings-overrides.toml" <<'EOF'
+[launcher]
+"Super+Shift+b" = { desc = "My browser", command = "thunar" }
+EOF
+spell_help="$tmp/spell-help.txt"
+if generate_help_text plain >"$spell_help" \
+    && grep -q 'My browser' "$spell_help" \
+    && ! grep -q 'Open browser' "$spell_help"; then
+    ok "help treats a reordered override as the same shortcut"
+else
+    bad "help still shows the stock shortcut after a reordered override"
+    grep -E 'browser|Browser' "$spell_help" || true
+fi
+
+# A replacement with a command and no description must stay listed.
+cat >"$tmp/.config/up/keybindings-overrides.toml" <<'EOF'
+[basic]
+"Super+Return" = { command = "thunar" }
+EOF
+nodesc_help="$tmp/nodesc-help.txt"
+nodesc_conf="$tmp/nodesc.conf"
+if write_i3_keybindings_file "$nodesc_conf" \
+    && grep -q 'exec --no-startup-id thunar$' "$nodesc_conf" \
+    && generate_help_text plain >"$nodesc_help" \
+    && grep -q 'Super+Return' "$nodesc_help"; then
+    ok "help still lists a replacement that has no description"
+else
+    bad "help hides a replacement that has no description"
+    grep -E 'Super\+Return|terminal|thunar' "$nodesc_help" || true
+fi
+rm -f "$tmp/.config/up/keybindings-overrides.toml" "$stock_help" "$spell_help" "$nodesc_help" "$nodesc_conf"
+
 if [ "$fail" -ne 0 ]; then
     echo "keybindings: FAIL"
     exit 1
