@@ -147,7 +147,7 @@ if [ "\${1:-}" = "-Slq" ]; then
     echo demo-pkg
     exit 0
 fi
-if [ "\${1:-}" = "-Syu" ]; then
+if [ "\${1:-}" = "-Sy" ]; then
     exit 1
 fi
 exit 0
@@ -160,6 +160,27 @@ if PATH="$bin:/usr/bin:/bin" "$ROOT/bin/up-pkg-install" demo-pkg >/dev/null \
 else
     bad "a failed refresh stops a cached package install"
     cat "$pacman_log" || true
+fi
+
+# A refresh that worked and an upgrade that failed must not install anyway.
+cat > "$bin/pacman" << EOF
+#!/bin/bash
+printf '%s\n' "\$*" >> "$pacman_log"
+if [ "\${1:-}" = "-Syu" ]; then
+    exit 1
+fi
+exit 0
+EOF
+chmod +x "$bin/pacman"
+: > "$pacman_log"
+if PATH="$bin:/usr/bin:/bin" "$ROOT/bin/up-pkg-install" demo-pkg >/dev/null; then
+    bad "a failed upgrade still installed the package"
+    cat "$pacman_log" || true
+elif grep -Eq -- '(^|[[:space:]])-S --needed --noconfirm demo-pkg$' "$pacman_log"; then
+    bad "a failed upgrade fell back to a local install"
+    cat "$pacman_log" || true
+else
+    ok "a failed upgrade does not install from the new package list"
 fi
 
 if grep -Fq 'up-launch-or-notify obsidian' "$ROOT/configs/keybindings.toml" \

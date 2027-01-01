@@ -251,7 +251,9 @@ nodesc_conf="$tmp/nodesc.conf"
 if write_i3_keybindings_file "$nodesc_conf" \
     && grep -q 'exec --no-startup-id thunar$' "$nodesc_conf" \
     && generate_help_text plain >"$nodesc_help" \
-    && grep -q 'Super+Return' "$nodesc_help"; then
+    && grep -q 'Super+Return' "$nodesc_help" \
+    && grep -q 'thunar' "$nodesc_help" \
+    && ! grep -q 'Open terminal' "$nodesc_help"; then
     ok "help still lists a replacement that has no description"
 else
     bad "help hides a replacement that has no description"

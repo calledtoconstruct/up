@@ -5,14 +5,16 @@ set -euo pipefail
 
 export UP_ROOT="${UP_ROOT:-/usr/local/share/up}"
 
-# Refresh and upgrade first so a stale database cannot name a replaced file.
+# Refresh first so a stale database cannot name a replaced file.
 # If the refresh cannot reach a mirror, install from the local database.
+# A refresh that succeeds still upgrades before the install.
 install_pkgs() {
-    if sudo pacman -Syu --needed --noconfirm "$@"; then
-        return 0
+    if ! sudo pacman -Sy; then
+        echo "Package refresh failed. Installing from the local package list."
+        sudo pacman -S --needed --noconfirm "$@"
+        return
     fi
-    echo "Package refresh failed. Installing from the local package list."
-    sudo pacman -S --needed --noconfirm "$@"
+    sudo pacman -Syu --needed --noconfirm "$@"
 }
 
 if [ $# -gt 0 ]; then

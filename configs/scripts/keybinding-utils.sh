@@ -349,10 +349,8 @@ generate_help_text() {
                 delete kept[id]
                 next
             }
-            if (desc == "" && id in kept) {
-                split(kept[id], prev, "\t")
-                desc = prev[3]
-            }
+            # A replacement with no description must not keep the old action text.
+            if (desc == "") desc = cmd
             if (!(id in kept)) order[++count] = id
             kept[id] = section "\t" key "\t" desc
         }
