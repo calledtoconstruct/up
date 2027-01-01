@@ -5,7 +5,14 @@
 BASE_KEYBINDINGS="${UP_ROOT:-/usr/local/share/up}/configs/keybindings.toml"
 USER_OVERRIDES="${HOME:-/root}/.config/up/keybindings-overrides.toml"
 
+# up-update sources this file as root, then sets HOME to each account.
+# Read that account's overrides when the bindings are generated.
+refresh_user_overrides() {
+    USER_OVERRIDES="${HOME:-/root}/.config/up/keybindings-overrides.toml"
+}
+
 get_merged_keybindings() {
+    refresh_user_overrides
     if [ ! -f "$BASE_KEYBINDINGS" ]; then
         echo "# ERROR: Base keybindings file not found: $BASE_KEYBINDINGS"
         return 1
@@ -156,11 +163,14 @@ generate_i3_keybindings() {
             mode = _extracted
         }
         
-        # Extract command (handles escaped quotes, e.g. mode \"resize\")
+        # Extract command (handles escaped quotes, e.g. mode \"resize\").
+        # A line with no command field is incomplete and leaves the earlier key.
+        # command = "" is the disable form.
         cmd = ""
-        if (extract_quoted($0, "command")) {
-            cmd = _extracted
+        if (!extract_quoted($0, "command")) {
+            next
         }
+        cmd = _extracted
         
         # release = "yes" is a field. A key named "release ..." would break $1.
         rel = ""
@@ -263,16 +273,76 @@ generate_help_text() {
     emojis[system_menu]="📋"
     emojis[additional]="➕"
     
+    # Last override wins, the same way the i3 file is built. A missing
+    # command is ignored. An empty command removes the key from the help.
+    local effective
+    effective=$(get_merged_keybindings | awk '
+        function chord_id(key,    n, parts, i, j, t, out) {
+            n = split(key, parts, "+")
+            for (i = 1; i < n; i++)
+                for (j = i + 1; j < n; j++)
+                    if (parts[j] < parts[i]) { t = parts[i]; parts[i] = parts[j]; parts[j] = t }
+            out = parts[1]
+            for (i = 2; i <= n; i++) out = out "+" parts[i]
+            return out
+        }
+        function quoted(line, key,    re, start, s, i, c, out) {
+            re = key "[[:space:]]*=[[:space:]]*\""
+            if (!match(line, re)) return ""
+            start = RSTART + RLENGTH
+            s = substr(line, start)
+            out = ""
+            for (i = 1; i <= length(s); i++) {
+                c = substr(s, i, 1)
+                if (c == "\\") {
+                    if (i < length(s)) { out = out substr(s, i + 1, 1); i++ }
+                } else if (c == "\"") {
+                    return out
+                } else {
+                    out = out c
+                }
+            }
+            return ""
+        }
+        function has_command(line) {
+            return line ~ /command[[:space:]]*=[[:space:]]*"/
+        }
+        /^\[variables\]/ { in_vars = 1; next }
+        /^\[/ {
+            in_vars = 0
+            section = $0
+            sub(/^\[/, "", section)
+            sub(/\].*$/, "", section)
+            next
+        }
+        in_vars { next }
+        /^"[^"]+"[[:space:]]*=/ {
+            if (!has_command($0)) next
+            key = $1
+            gsub(/"/, "", key)
+            id = chord_id(key)
+            cmd = quoted($0, "command")
+            if (cmd == "") {
+                delete kept[id]
+                next
+            }
+            desc = quoted($0, "desc")
+            if (!(id in kept)) order[++count] = id
+            kept[id] = section "\t" key "\t" desc
+        }
+        END {
+            for (i = 1; i <= count; i++) {
+                id = order[i]
+                if (id in kept) print kept[id]
+            }
+        }
+    ')
+
     # First pass: find maximum key length for rofi format
     local max_key_len=25
     if [ "$format" = "rofi" ]; then
-        max_key_len=$(get_merged_keybindings | awk '
-        /^\["[a-z_]+"\]/ { next }
-        /^"[^"]+"[[:space:]]*=/ {
-            key = $1
-            gsub(/"/, "", key)
-            if (length(key) > max) max = length(key)
-        }
+        max_key_len=$(printf '%s\n' "$effective" | awk -F '\t' '
+        NF >= 2 && length($2) > max { max = length($2) }
         END { print (max > 0 ? max : 25) }
         ')
         # Add padding for alignment
@@ -300,40 +370,12 @@ generate_help_text() {
                 ;;
         esac
         
-        # Extract keybindings for this section
-        get_merged_keybindings | awk -v sec="$section" -v format="$format" -v max_len="$max_key_len" '
-        BEGIN { in_section = 0; section_hdr = "[" sec "]" }
-        index($0, section_hdr) == 1 { in_section = 1; next }
-        /^\[/ { in_section = 0 }
-        in_section && /^"[^"]+"[[:space:]]*=/ {
-            key = $1
-            gsub(/"/, "", key)
-
-            desc = ""
-            if (match($0, /desc = "/)) {
-                s = substr($0, RSTART + RLENGTH)
-                # Take until next unescaped quote
-                d = ""
-                for (i = 1; i <= length(s); i++) {
-                    c = substr(s, i, 1)
-                    if (c == "\\") {
-                        if (i < length(s)) { d = d substr(s, i + 1, 1); i++ }
-                    } else if (c == "\"") {
-                        break
-                    } else {
-                        d = d c
-                    }
-                }
-                desc = d
-            }
-
-            if (desc != "") {
-                if (format == "rofi") {
-                    # Use Pango markup with monospace font for alignment
-                    printf "<tt>%-" max_len "s</tt>%s\n", key, desc
-                } else {
-                    printf "  %-25s %s\n", key, desc
-                }
+        printf '%s\n' "$effective" | awk -F '\t' -v sec="$section" -v format="$format" -v max_len="$max_key_len" '
+        $1 == sec && $3 != "" {
+            if (format == "rofi") {
+                printf "<tt>%-" max_len "s</tt>%s\n", $2, $3
+            } else {
+                printf "  %-25s %s\n", $2, $3
             }
         }
         '
@@ -354,6 +396,7 @@ show_terminal_keybindings() {
 write_i3_keybindings_file() {
     local out="${1:-$HOME/.config/i3/keybindings.conf}"
     local tmp
+    refresh_user_overrides
     mkdir -p "$(dirname "$out")"
 
     tmp=$(mktemp)

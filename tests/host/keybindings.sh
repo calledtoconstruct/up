@@ -126,7 +126,8 @@ else
 fi
 
 # A user override replaces Up's key, or takes it away. i3 refuses the same key twice.
-over=$(mktemp)
+mkdir -p "$tmp/.config/up"
+over="$tmp/.config/up/keybindings-overrides.toml"
 over_out=$(mktemp)
 cat >"$over" <<'EOF'
 [user_apps]
@@ -134,8 +135,6 @@ cat >"$over" <<'EOF'
 "Super+j" = { desc = "", command = "" }
 "Super+Shift+Y" = { desc = "New", command = "vlc" }
 EOF
-kept=$USER_OVERRIDES
-USER_OVERRIDES=$over
 if write_i3_keybindings_file "$over_out" \
     && [ "$(grep -Eic '^bindsym (Mod4\+Shift|Shift\+Mod4)\+b ' "$over_out")" = 1 ] \
     && grep -q 'exec --no-startup-id thunar$' "$over_out" \
@@ -146,8 +145,73 @@ if write_i3_keybindings_file "$over_out" \
 else
     bad "an override does not replace, disable or add keys"
 fi
-USER_OVERRIDES=$kept
 rm -f "$over" "$over_out"
+
+# sudo up-update sources this file while HOME is still the updater's home,
+# then generates each account's bindings with that account's HOME.
+rootish=$(mktemp -d)
+userish=$(mktemp -d)
+mkdir -p "$userish/.config/up"
+cat >"$userish/.config/up/keybindings-overrides.toml" <<'EOF'
+[user_apps]
+"Super+Return" = { desc = "Mine", command = "thunar" }
+EOF
+HOME="$rootish"
+# shellcheck source=../../configs/scripts/keybinding-utils.sh
+source "$ROOT/configs/scripts/keybinding-utils.sh"
+home_out="$userish/keybindings.conf"
+if HOME="$userish" write_i3_keybindings_file "$home_out" \
+    && grep -q 'exec --no-startup-id thunar$' "$home_out" \
+    && ! grep -Eq '^bindsym Mod4\+Return exec --no-startup-id .*alacritty$' "$home_out"; then
+    ok "an update keeps the account's keybinding overrides"
+else
+    bad "an update drops the account's keybinding overrides"
+    if [ -f "$home_out" ]; then
+        grep -E 'Mod4\+Return|thunar|Overrides' "$home_out" || true
+    fi
+fi
+HOME="$tmp"
+source "$ROOT/configs/scripts/keybinding-utils.sh"
+rm -rf "$rootish" "$userish"
+
+# A line with no command is incomplete. It must not remove the stock key.
+# An explicit empty command still disables it.
+mkdir -p "$tmp/.config/up"
+incomplete="$tmp/.config/up/keybindings-overrides.toml"
+cat >"$incomplete" <<'EOF'
+[basic]
+"Super+Return" = { desc = "Mine" }
+EOF
+incomplete_out="$tmp/incomplete.conf"
+if write_i3_keybindings_file "$incomplete_out" \
+    && grep -Eq '^bindsym Mod4\+Return exec --no-startup-id alacritty$' "$incomplete_out"; then
+    ok "an override with no command leaves the stock key"
+else
+    bad "an override with no command removes the stock key"
+    if [ -f "$incomplete_out" ]; then
+        grep -E 'Mod4\+Return' "$incomplete_out" || true
+    fi
+fi
+
+cat >"$incomplete" <<'EOF'
+[basic]
+"Super+Return" = { desc = "Files", command = "thunar" }
+"Super+w" = { desc = "", command = "" }
+EOF
+help_out="$tmp/help.txt"
+if write_i3_keybindings_file "$incomplete_out" \
+    && grep -q 'exec --no-startup-id thunar$' "$incomplete_out" \
+    && ! grep -q '^bindsym Mod4+w ' "$incomplete_out" \
+    && generate_help_text plain >"$help_out" \
+    && grep -q 'Files' "$help_out" \
+    && ! grep -q 'Open terminal' "$help_out" \
+    && ! grep -q 'Close window' "$help_out"; then
+    ok "help text follows a replacement and a disabled key"
+else
+    bad "help text still shows a replaced or disabled key"
+    grep -E 'Open terminal|Files|Close window|thunar' "$help_out" || true
+fi
+rm -f "$incomplete" "$incomplete_out" "$help_out"
 
 if [ "$fail" -ne 0 ]; then
     echo "keybindings: FAIL"
