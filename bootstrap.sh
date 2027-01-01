@@ -182,6 +182,12 @@ if [ "$CONFIRM_PARTITION" != "yes" ]; then
     exit 1
 fi
 
+# ARM GRUB is UEFI only. Stop before the disk is partitioned.
+if [ "$BOOT_MODE" = "bios" ] && [ "$(up_machine_arch)" != "x86_64" ]; then
+    log_info "BIOS boot is only for x86_64. Start the installer in UEFI mode."
+    exit 1
+fi
+
 SWAP_TYPE="none"
 SWAP_PART=""
     case "$PARTITION_CHOICE" in

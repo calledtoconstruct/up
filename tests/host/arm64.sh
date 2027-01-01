@@ -49,12 +49,25 @@ else
 	bad "aarch64 BOOTSTRAP_PACKAGE_COUNT is $arm_count, list has $arm_words"
 fi
 
+# Ask for the x86 list explicitly. Unsetting UP_MACHINE_ARCH follows the
+# host, so an aarch64 builder would see linux-aarch64 and fail this check.
+fake_bin=$(mktemp -d)
+cat >"$fake_bin/uname" <<'EOF'
+#!/bin/bash
+if [ "${1:-}" = "-m" ]; then
+	echo aarch64
+else
+	/usr/bin/uname "$@"
+fi
+EOF
+chmod +x "$fake_bin/uname"
 x86_boot=$(
-	env -u UP_MACHINE_ARCH bash -c '
+	PATH="$fake_bin:/usr/bin:/bin" UP_MACHINE_ARCH=x86_64 bash -c '
 		source "$1/configs/scripts/package-groups.sh"
 		printf "%s\n%s\n" "$BOOTSTRAP_PACKAGES" "$BOOTSTRAP_PACKAGE_COUNT"
 	' _ "$ROOT"
 )
+rm -rf "$fake_bin"
 x86_list=$(printf '%s\n' "$x86_boot" | sed -n '1p')
 x86_count=$(printf '%s\n' "$x86_boot" | sed -n '2p')
 if in_list linux "$x86_list" && ! in_list linux-aarch64 "$x86_list"; then
@@ -99,6 +112,18 @@ if grep -q 'Start the installer in UEFI mode' "$setup"; then
 	ok "setup refuses BIOS boot on ARM"
 else
 	bad "setup.sh does not refuse BIOS boot on ARM"
+fi
+
+# The disk is partitioned in bootstrap.sh. Refusing BIOS only in setup.sh
+# is after the disk has already been erased.
+boot="$ROOT/bootstrap.sh"
+refuse_line=$(grep -n 'Start the installer in UEFI mode' "$boot" | head -1 | cut -d: -f1 || true)
+part_line=$(grep -n 'partition-standard.sh' "$boot" | head -1 | cut -d: -f1 || true)
+if [ -n "$refuse_line" ] && [ -n "$part_line" ] && [ "$refuse_line" -lt "$part_line" ] \
+	&& grep -q 'up_machine_arch' "$boot"; then
+	ok "bootstrap refuses ARM BIOS before partitioning"
+else
+	bad "bootstrap does not refuse ARM BIOS before partitioning"
 fi
 
 hook="$ROOT/configs/pacman/up-arm-kernel"
