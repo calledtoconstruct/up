@@ -4,6 +4,30 @@ All notable changes to Up Linux are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.10] - 2027-01-01
+
+### Added
+
+- An aarch64 install uses the Arch Linux ARM kernel and UEFI GRUB. BIOS boot on ARM stops before the disk is partitioned.
+
+### Fixed
+
+- An encrypted install unlocks with the initramfs hook the machine uses.
+- The SSH passphrase prompt is hidden.
+- Update snapshots named `before up-update` keep the newest five.
+- A failed default-package install is recorded, and the update still finishes.
+- `make-iso.sh` reads the Arch ISO search id.
+- A later keybinding replaces an earlier one, and an empty command turns a key off.
+- Each account keeps its shortcut overrides when an update rebuilds the keys.
+- Keybinding help shows workspace, mode, and renamed shortcuts.
+- Obsidian and Docker shortcuts notify when the program is missing.
+- A root-written home cache is returned to the account, including a symlinked cache, without following a replaced path.
+- Package install refreshes the package list first. A cached package still installs when the refresh fails and the databases did not change.
+
+### Changed
+
+- The UpQuick package is 0.6.10-1.
+
 ## [0.6.9] - 2026-12-31
 
 ### Added
