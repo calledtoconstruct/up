@@ -451,6 +451,10 @@ for user_home in /home/*; do
                     if [ -z "$target" ] || [ "$target" = / ] || [ ! -d "$target" ]; then
                         continue
                     fi
+                    target_owner=$(stat -c '%U' "$target" 2>/dev/null || true)
+                    if [ "$target_owner" != "$username" ]; then
+                        continue
+                    fi
                 fi
                 chown -R "$username:$username" "$target" 2>/dev/null || true
             done

@@ -1628,8 +1628,13 @@ own_written_home_files() {
         target=$p
         if [ -L "$p" ]; then
             target=$(readlink -f "$p" 2>/dev/null || true)
-            # A cache link to / would otherwise chown the whole machine.
+            # Follow the link only when the account already owns the directory.
+            # Otherwise a link to /etc or another home would hand that tree over.
             if [ -z "$target" ] || [ "$target" = / ] || [ ! -d "$target" ]; then
+                continue
+            fi
+            target_owner=$(stat -c '%U' "$target" 2>/dev/null || true)
+            if [ "$target_owner" != "${owner%%:*}" ]; then
                 continue
             fi
         fi

@@ -24,7 +24,7 @@ id() {
     command id "$@"
 }
 stat() {
-    if [ "${1:-}" = "-c" ] && [ "${2:-}" = "%U:%G" ]; then
+    if [ "${1:-}" = "-c" ] && [ "${2:-}" = "%U:%G" ] && [ "${3:-}" = "$home" ]; then
         echo "joseph:joseph"
         return 0
     fi
@@ -66,6 +66,17 @@ if awk '{print $NF}' "$chown_log" | grep -qx '/'; then
     bad "theme ownership chowns / through a cache symlink"
 else
     ok "theme ownership does not chown / through a cache symlink"
+fi
+
+# A link to a directory the account does not own must stay untouched.
+rm -f "$home/.cache"
+ln -s /usr "$home/.cache"
+: > "$chown_log"
+HOME="$home" own_written_home_files
+if awk '{print $NF}' "$chown_log" | grep -qx '/usr'; then
+    bad "theme ownership chowns /usr through a cache symlink"
+else
+    ok "theme ownership leaves a cache symlink to /usr alone"
 fi
 unset -f id stat chown chmod
 
