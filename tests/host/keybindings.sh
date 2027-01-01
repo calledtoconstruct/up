@@ -125,6 +125,30 @@ else
     fi
 fi
 
+# A user override replaces Up's key, or takes it away. i3 refuses the same key twice.
+over=$(mktemp)
+over_out=$(mktemp)
+cat >"$over" <<'EOF'
+[user_apps]
+"Shift+Super+B" = { desc = "Mine", command = "thunar" }
+"Super+j" = { desc = "", command = "" }
+"Super+Shift+Y" = { desc = "New", command = "vlc" }
+EOF
+kept=$USER_OVERRIDES
+USER_OVERRIDES=$over
+if write_i3_keybindings_file "$over_out" \
+    && [ "$(grep -Eic '^bindsym (Mod4\+Shift|Shift\+Mod4)\+b ' "$over_out")" = 1 ] \
+    && grep -q 'exec --no-startup-id thunar$' "$over_out" \
+    && ! grep -q '^bindsym Mod4+j ' "$over_out" \
+    && grep -q '^bindsym Mod4+Shift+y exec --no-startup-id vlc$' "$over_out" \
+    && grep -q '^bindsym --release Mod4+1 ' "$over_out" && grep -q '^bindsym Mod4+1 ' "$over_out"; then
+    ok "an override replaces, disables and adds keys"
+else
+    bad "an override does not replace, disable or add keys"
+fi
+USER_OVERRIDES=$kept
+rm -f "$over" "$over_out"
+
 if [ "$fail" -ne 0 ]; then
     echo "keybindings: FAIL"
     exit 1

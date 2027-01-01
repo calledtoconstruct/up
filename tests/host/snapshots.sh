@@ -80,6 +80,9 @@ printf '%s\n' "$*" >>"${TIMESHIFT_LOG:?}"
 if [ "${1:-}" = "--create" ]; then
 	exit "${TIMESHIFT_CREATE_EXIT:-0}"
 fi
+if [ "${1:-}" = "--list" ] && [ -n "${TIMESHIFT_LIST:-}" ]; then
+	cat "$TIMESHIFT_LIST"
+fi
 exit 0
 EOF
 cat >"$tmp/bin/findmnt" <<'EOF'
@@ -113,6 +116,32 @@ else
 		ok "up-snapshot writes an rsync Timeshift config for ext4"
 	else
 		bad "up-snapshot did not write an rsync Timeshift config"
+	fi
+
+	# Seven of ours, one made by hand and one with a longer comment.
+	cat >"$tmp/list" <<'EOF'
+Device : /dev/vda2
+9 snapshots, 20 GB free
+
+Num     Name                 Tags  Description
+------------------------------------------------------------------------------
+0    >  2026-01-01_10-00-00  D     before up-update
+1    >  2026-01-02_10-00-00  O     before I broke it
+2    >  2026-01-03_10-00-00  D     before up-update
+3    >  2026-01-04_10-00-00  O     before up-update of mine
+4    >  2026-01-05_10-00-00  D     before up-update
+5    >  2026-01-06_10-00-00  D     before up-update
+6    >  2026-01-07_10-00-00        before up-update
+7    >  2026-01-08_10-00-00  D W   before up-update
+8    >  2026-01-09_10-00-00  D     before up-update
+EOF
+	: >"$TIMESHIFT_LOG"
+	TIMESHIFT_LIST="$tmp/list" bash "$ROOT/bin/up-snapshot" >/dev/null
+	gone=$(sed -n 's/.*--delete --snapshot \([^ ]*\).*/\1/p' "$TIMESHIFT_LOG" | tr '\n' ' ')
+	if [ "$gone" = "2026-01-01_10-00-00 2026-01-03_10-00-00 " ]; then
+		ok "up-snapshot keeps its newest five and no one else's are touched"
+	else
+		bad "up-snapshot removed: ${gone:-nothing}"
 	fi
 
 	: >"$TIMESHIFT_LOG"

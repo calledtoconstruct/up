@@ -45,6 +45,13 @@ else
 	ok "install does not list AUR packages"
 fi
 
+# Migrations run in a bash of their own, which gets only the exported functions.
+if INSTALL_LOG_FILE=/dev/null bash -c 'run_and_log true' 2>/dev/null; then
+	ok "run_and_log works in a migration"
+else
+	bad "run_and_log needs a function that is not exported"
+fi
+
 if [ "$fail" -ne 0 ]; then
 	echo "package-groups: FAIL"
 	exit 1

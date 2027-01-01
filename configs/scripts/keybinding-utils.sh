@@ -102,6 +102,24 @@ generate_i3_keybindings() {
         return out
     }
 
+    # The same chord can be written with its modifiers in another order.
+    function chord_id(key,    n, parts, i, j, t, out) {
+        n = split(key, parts, "+")
+        for (i = 1; i < n; i++)
+            for (j = i + 1; j < n; j++)
+                if (parts[j] < parts[i]) { t = parts[i]; parts[i] = parts[j]; parts[j] = t }
+        out = parts[1]
+        for (i = 2; i <= n; i++) out = out "+" parts[i]
+        return out
+    }
+
+    function keep(slot, text) {
+        lines[++count] = text
+        line_of[slot] = count
+    }
+
+    END { for (i = 1; i <= count; i++) if (i in lines) print lines[i] }
+
     # i3 built-in commands (no exec wrapper)
     function is_i3_command(cmd) {
         return cmd ~ /^(focus|move|split|layout|fullscreen|floating|workspace|mode|restart|reload|kill|sticky|resize|mark|unmark|title_format|border|nop)([[:space:]]|$)/
@@ -144,14 +162,18 @@ generate_i3_keybindings() {
             cmd = _extracted
         }
         
-        # Skip empty commands (disabled keybindings)
-        if (cmd == "") next
-
         # release = "yes" is a field. A key named "release ..." would break $1.
         rel = ""
         if (extract_quoted($0, "release") && _extracted == "yes") {
             rel = " --release"
         }
+
+        # i3 keeps the first binding of a key and reports the second as an error.
+        # So the last one here replaces the earlier one, and an empty command
+        # takes it away. That is how a user override changes or disables a key.
+        slot = mode "|" rel "|" chord_id(key)
+        if (slot in line_of) delete lines[line_of[slot]]
+        if (cmd == "") next
         
         # Substitute variables
         gsub(/\$mod/, mod, cmd)
@@ -163,13 +185,13 @@ generate_i3_keybindings() {
         if (mode != "") {
             # Mode-specific binding (MODE|name|bindsym ... for later assembly)
             # Use | delimiter so commands containing colons stay intact
-            printf "MODE|%s|bindsym%s %s %s\n", mode, rel, key, cmd
+            keep(slot, sprintf("MODE|%s|bindsym%s %s %s", mode, rel, key, cmd))
         } else if (is_i3_command(cmd)) {
             # i3 internal command (no exec needed)
-            printf "bindsym%s %s %s\n", rel, key, cmd
+            keep(slot, sprintf("bindsym%s %s %s", rel, key, cmd))
         } else {
             # External command — --no-startup-id avoids i3 startup notifications
-            printf "bindsym%s %s exec --no-startup-id %s\n", rel, key, cmd
+            keep(slot, sprintf("bindsym%s %s exec --no-startup-id %s", rel, key, cmd))
         }
     }
     ' | {
