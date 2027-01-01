@@ -156,12 +156,12 @@ cat >"$userish/.config/up/keybindings-overrides.toml" <<'EOF'
 [user_apps]
 "Super+Return" = { desc = "Mine", command = "thunar" }
 EOF
+# The functions are already sourced. Generating again must follow the new HOME.
 HOME="$rootish"
-# shellcheck source=../../configs/scripts/keybinding-utils.sh
-source "$ROOT/configs/scripts/keybinding-utils.sh"
 home_out="$userish/keybindings.conf"
-if HOME="$userish" write_i3_keybindings_file "$home_out" \
-    && grep -q 'exec --no-startup-id thunar$' "$home_out" \
+HOME="$userish" write_i3_keybindings_file "$home_out"
+HOME="$tmp"
+if grep -q 'exec --no-startup-id thunar$' "$home_out" \
     && ! grep -Eq '^bindsym Mod4\+Return exec --no-startup-id .*alacritty$' "$home_out"; then
     ok "an update keeps the account's keybinding overrides"
 else
@@ -170,8 +170,6 @@ else
         grep -E 'Mod4\+Return|thunar|Overrides' "$home_out" || true
     fi
 fi
-HOME="$tmp"
-source "$ROOT/configs/scripts/keybinding-utils.sh"
 rm -rf "$rootish" "$userish"
 
 # A line with no command is incomplete. It must not remove the stock key.
