@@ -111,7 +111,7 @@ cd /root/up
 
 ### From Arch Linux ARM
 
-A 64-bit ARM machine uses Arch Linux ARM. There is no ARM Up ISO. Start from an Arch Linux ARM system that already boots with UEFI and has a network, then install onto the disk the same way:
+A 64-bit ARM machine uses Arch Linux ARM. There is no ARM Up ISO. A release also publishes `up-<version>-aarch64.qcow2`. Start from an Arch Linux ARM system that already boots with UEFI and has a network, then install onto the disk the same way:
 
 ```bash
 pacman -Sy --needed --noconfirm git arch-install-scripts

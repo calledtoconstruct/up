@@ -183,4 +183,17 @@ else
 	fi
 fi
 
+if grep -q 'There is no ARM Up ISO' "$ROOT/docs/INSTALL.md" \
+	&& grep -q 'aarch64.qcow2' "$ROOT/docs/INSTALL.md"; then
+	ok "install docs keep the ARM ISO note and name the aarch64 image"
+else
+	bad "install docs do not name the aarch64 image"
+fi
+
+if grep -q 'run-arm.py --modc-template' "$ROOT/tests/vm/README.md"; then
+	ok "VM README documents the aarch64 image build"
+else
+	bad "VM README does not document run-arm.py --modc-template"
+fi
+
 exit "$fail"

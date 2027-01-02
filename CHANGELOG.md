@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - An aarch64 install uses the Arch Linux ARM kernel and UEFI GRUB. BIOS boot on ARM stops before the disk is partitioned.
+- A release can publish `up-<version>-aarch64.qcow2` beside the amd64 image. There is still no ARM ISO.
 
 ### Fixed
 
@@ -23,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Obsidian and Docker shortcuts notify when the program is missing.
 - A root-written home cache is returned to the account, including a symlinked cache, without following a replaced path.
 - Package install refreshes the package list first. A cached package still installs when the refresh fails and the databases did not change.
+- The VM runner replaces a cached kernel when it does not match the Arch ISO.
 
 ### Changed
 
