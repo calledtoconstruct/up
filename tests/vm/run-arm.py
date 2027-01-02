@@ -432,6 +432,24 @@ def load_vm():
     return mod
 
 
+def load_slow_vm(load=load_vm):
+    """run.py helpers with SSH limits that suit an emulated guest."""
+    vm = load()
+    ssh_cmd, ssh_ok, ssh_script = vm.ssh_cmd, vm.ssh_ok, vm.ssh_script
+
+    def slow_cmd(*a, **k):
+        return ["ConnectTimeout=60" if arg == "ConnectTimeout=5" else arg for arg in ssh_cmd(*a, **k)]
+
+    def slow_ok(key, port, remote, timeout=30, user=None):
+        return ssh_ok(key, port, remote, timeout=max(timeout, 120), user=user)
+
+    def slow_script(key, port, script, arg, timeout=90, env=None):
+        return ssh_script(key, port, script, arg, timeout=max(timeout, 120), env=env)
+
+    vm.ssh_cmd, vm.ssh_ok, vm.ssh_script = slow_cmd, slow_ok, slow_script
+    return vm
+
+
 def ssh_base(key: Path, port: int, user: str) -> list[str]:
     return [
         "ssh",
@@ -444,7 +462,7 @@ def ssh_base(key: Path, port: int, user: str) -> list[str]:
         "-o",
         "UserKnownHostsFile=/dev/null",
         "-o",
-        "ConnectTimeout=5",
+        "ConnectTimeout=60",
         "-o",
         "LogLevel=ERROR",
         f"{user}@127.0.0.1",
@@ -463,7 +481,7 @@ def wait_ssh_user(key: Path, port: int, user: str, timeout: float, guest=None) -
                 ssh_base(key, port, user) + ["echo up-ssh-ok"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=90,
             )
             if out.returncode == 0 and "up-ssh-ok" in out.stdout:
                 return True
@@ -741,7 +759,7 @@ def wait_guest_exit(guest, timeout: float = 180, grace: float = 120) -> None:
 
 
 def run_modc(args) -> int:
-    vm = load_vm()
+    vm = load_slow_vm(load_vm)
     vm.SUITE_TIMEOUT = 1800
     vm.DESKTOP_TIMEOUT = 900
     report = vm.Report("aarch64-modc")
@@ -844,7 +862,7 @@ def run_modc(args) -> int:
             ok, out = ssh_run(key, ssh_port, "root", FLUSH_COMMAND, 1800)
             if not ok or "FLUSHED" not in out:
                 raise SystemExit(f"could not flush the installed disk: {out[-500:]}")
-            ssh_run(key, ssh_port, "root", "systemctl poweroff", 30)
+            ssh_run(key, ssh_port, "root", "systemctl poweroff", 120)
             try:
                 wait_guest_exit(guest, timeout=600)
             except subprocess.TimeoutExpired:

@@ -178,6 +178,8 @@ def build(case, mode="", resume=False):
         generate_ssh_key=gen_key,
         free_port=lambda: 2222,
         ssh_script=ssh_script,
+        ssh_cmd=real.ssh_cmd,
+        ssh_ok=real.ssh_ok,
         run_smoke_suite=lambda *a: suite("smoke"),
         run_named_suite=lambda name, *a: suite(name),
         create_overlay=real.create_overlay,
@@ -283,6 +285,21 @@ small = tmp / "small"
 small.write_text("x")
 check("an image without the residue check is not ready", not arm.image_ready(good, small))
 check("an image with the residue check is ready", arm.image_ready(good + "\nNO_TEST_RESIDUE", small))
+
+
+# Emulated sshd on a busy host can take longer than five seconds to answer.
+slow = arm.load_slow_vm()
+for cmd in (arm.ssh_base(Path("k"), 22, "tester"), slow.ssh_cmd(Path("k"), 22, "true")):
+    check("aarch64 SSH waits a minute for the guest to answer", "ConnectTimeout=60" in cmd)
+seen = []
+slow_mod = arm.load_slow_vm(lambda: types.SimpleNamespace(
+    ssh_cmd=lambda *a, **k: ["ConnectTimeout=5"],
+    ssh_ok=lambda key, port, remote, timeout=30, user=None: seen.append(timeout),
+    ssh_script=lambda key, port, script, arg, timeout=90, env=None: seen.append(timeout)))
+slow_mod.ssh_ok("k", 1, "true")
+slow_mod.ssh_script("k", 1, "s", "a", timeout=30)
+slow_mod.ssh_script("k", 1, "s", "a", timeout=3600)
+check("short aarch64 SSH commands get more time", seen == [120, 120, 3600])
 
 sys.exit(1 if failed else 0)
 PY
