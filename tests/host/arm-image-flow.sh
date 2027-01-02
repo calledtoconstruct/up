@@ -89,6 +89,8 @@ class Guest:
         self.vars_at_boot = Path(variables).read_text()
         self.alive, self.stopping, self.hang = True, False, False
         self.killed = False
+        self.flushed = False
+        self.stuck = False
         self.powerdowns = []
         self.proc = Proc(self)
 
@@ -106,7 +108,8 @@ class Guest:
 
     def powerdown(self):
         self.powerdowns.append(self.alive)
-        self.stopping, self.hang = True, False
+        if not getattr(self, "stuck", False):
+            self.stopping, self.hang = True, False
 
 
 def write(path, text):
@@ -135,8 +138,14 @@ def build(case, mode="", resume=False):
             write(g.disks[1], "INSTALLED")
             write(g.vars, "GRUB")
             return True, "UNATTENDED_INSTALL_OK"
+        if "umount" in remote:
+            if mode == "flush":
+                return False, "TIMEOUT"
+            g.flushed = True
+            return True, "FLUSHED"
         if "poweroff" in remote:
             g.stopping = True
+            g.hang = g.stuck = mode == "stuck"
             return True, ""
         raise AssertionError(remote)
 
@@ -222,10 +231,11 @@ if r.out.is_file():
     check("the installed disk stays as installed", base.read_text() == "INSTALLED\n", base.read_text())
     check("suites share one overlay", len({g.disks[0] for g in suites}) == 1 and suites[0].disks[0] != base)
     check("the seal boot can discard", seal.discard)
+    check("the install is flushed to disk before shutdown", r.guests[0].flushed)
     check("later boots keep the install firmware settings",
           all("GRUB" in g.vars_at_boot for g in r.guests[1:]))
 
-for mode in ("ssh", "suite", "seal", "residue"):
+for mode in ("ssh", "flush", "stuck", "suite", "seal", "residue"):
     r = build(mode, mode)
     check(f"{mode} failure stops the guest and writes a report",
           r.rc == 1 and not any(g.alive for g in r.guests) and r.report.is_file() and not r.out.exists(),
@@ -240,8 +250,22 @@ for mode in ("suite", "seal"):
     check(f"--resume after a {mode} failure seals a clean disk",
           image == "INSTALLED\nSEALED\n", image)
 
-r = build("ssh", resume=True)
-check("--resume refuses a disk whose install did not finish", r.rc == 1 and not r.guests, f"rc={r.rc}")
+for mode in ("ssh", "flush", "stuck"):
+    r = build(mode, resume=True)
+    check(f"--resume refuses an install that ended with a {mode} failure", r.rc == 1 and not r.guests, f"rc={r.rc}")
+
+tree = tmp / "tree"
+for name in ("setup.sh", "tests/vm/efi-fallback.sh", "tests/vm/fixtures/uefi-virtio-arm.conf",
+             "tests/vm/guest-apps.sh"):
+    (tree / name).parent.mkdir(parents=True, exist_ok=True)
+    (tree / name).write_text("one")
+arm.REPO = tree
+base_digest = arm.source_digest()
+(tree / "tests/vm/guest-apps.sh").write_text("two")
+check("a changed suite script can resume", arm.source_digest() == base_digest)
+(tree / "tests/vm/efi-fallback.sh").write_text("two")
+check("a changed installed seal helper cannot resume", arm.source_digest() != base_digest)
+arm.REPO = root
 
 r = build("hang", "hang")
 check("a slow suite shutdown gets a power button press while the guest runs",

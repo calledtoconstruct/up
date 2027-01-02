@@ -10,14 +10,16 @@ mkdir -m 700 "$GNUPGHOME"
 trap 'gpgconf --kill all >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
 
 for who in good other; do
-	gpg --batch --passphrase '' --quick-gen-key "$who <$who@example.invalid>" ed25519 sign never >/dev/null 2>&1
+	gpg --batch --faked-system-time 20240101T000000 --passphrase '' --quick-gen-key "$who <$who@example.invalid>" ed25519 sign never >/dev/null 2>&1
 done
 gpg --batch --armor --export good@example.invalid >"$tmp/good.asc"
 for body in old new forged; do
 	printf '%s' "$body" >"$tmp/$body"
+	when=20260101T000000
+	[ "$body" = old ] && when=20250101T000000
 	who=good
 	[ "$body" = forged ] && who=other
-	gpg --batch -u "$who@example.invalid" --detach-sign -o "$tmp/$body.sig" "$tmp/$body"
+	gpg --batch --quiet --faked-system-time "$when" -u "$who@example.invalid" --detach-sign -o "$tmp/$body.sig" "$tmp/$body" 2>/dev/null
 done
 
 python3 -B - "$ROOT" "$tmp" <<'PY'
@@ -69,7 +71,7 @@ def fetch(url, dest):
     calls.append(url)
     if any(url.startswith(m) for m in down):
         raise subprocess.CalledProcessError(22, "curl")
-    body = served["body"]
+    body = next((b for m, b in served.items() if url.startswith(m)), served["body"])
     shutil.copyfile(tmp / (body + ".sig" if url.endswith(".sig") else body), dest)
 
 
@@ -93,10 +95,24 @@ check("a stale cached tarball is replaced", ensure() == "new")
 down.add(mirrors[0])
 check("the next mirror is used when one is down", len(mirrors) > 1 and ensure() == "new")
 down.clear()
+served[mirrors[0]] = "old"
+check("a mirror that is behind does not replace a newer cache",
+      ensure() == "new" and cached.read_text() == "new" and all(c.endswith(".sig") for c in calls))
+served["body"] = "old"
+check("mirrors that are all behind do not replace a newer cache",
+      ensure() == "new" and cached.read_text() == "new")
+served.clear()
+served["body"] = "new"
+served[mirrors[0]] = "old"
+cached.write_text("broken")
+check("the newest signed tarball is downloaded", ensure() == "new")
+served.clear()
 served["body"] = "forged"
-check("a forged tarball stops the build", ensure() is None)
-check("a forged download does not replace the cache", cached.read_text() == "new")
+check("a forged download does not replace the cache", ensure() == "new" and cached.read_text() == "new")
 down.update(mirrors)
 check("no reachable mirror stops the build", ensure() is None)
+down.clear()
+cached.unlink()
+check("a forged tarball stops the build", ensure() is None and not cached.exists())
 sys.exit(1 if failed else 0)
 PY

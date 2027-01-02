@@ -143,6 +143,28 @@ if grep -q 'dosfstools' "$boot" && grep -q 'mkfs.fat -F32' "$boot"; then
 else
 	bad "bootstrap formats EFI without installing dosfstools"
 fi
+fstab_for() {
+	UP_MACHINE_ARCH=$1 bash -c '
+		source "$1/configs/scripts/package-groups.sh"
+		FSTAB_OUTPUT=$(printf "# /dev/vdb2\nUUID=aaaa\t/\text4\trw,relatime\t0 1\n\nUUID=BBBB-CCCC\t/boot\tvfat\trw,fmask=0022\t0 2")
+		eval "$(sed -n "/^# BEGIN fstab/,/^# END fstab/p" "$1/bootstrap.sh")"
+		printf "%s\n" "$FSTAB_OUTPUT"
+	' _ "$ROOT"
+}
+# Under emulation udev can take longer than 90 seconds to publish /boot.
+arm_fstab=$(fstab_for aarch64)
+if printf '%s\n' "$arm_fstab" | grep -qP '^UUID=BBBB-CCCC\s+/boot\s+vfat\s+rw,fmask=0022,x-systemd.device-timeout=10min\s+0 2$' \
+	&& printf '%s\n' "$arm_fstab" | grep -qP '^UUID=aaaa\s+/\s+ext4\s+rw,relatime\s+0 1$' \
+	&& printf '%s\n' "$arm_fstab" | grep -qx '# /dev/vdb2'; then
+	ok "aarch64 waits longer for the /boot device"
+else
+	bad "aarch64 fstab does not wait longer for /boot: $arm_fstab"
+fi
+if ! fstab_for x86_64 | grep -q 'device-timeout'; then
+	ok "x86 fstab is unchanged"
+else
+	bad "x86 fstab changed"
+fi
 arm_builder="$ROOT/tests/vm/run-arm.py"
 if grep -q 'pacman -Syu --needed --noconfirm arch-install-scripts' "$arm_builder" \
 	&& ! grep -q 'pacman -Sy --needed --noconfirm arch-install-scripts' "$arm_builder"; then

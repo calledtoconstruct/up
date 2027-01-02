@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -236,6 +237,8 @@ INSTALL_COMMAND = (
     "--vm-test --disk /dev/vdb --ssh-pubkey /root/up-vm.pub"
 )
 
+FLUSH_COMMAND = "sync && { umount -R /mnt || true; } && sync && echo FLUSHED"
+
 
 def version() -> str:
     return (REPO / "version").read_text(encoding="utf-8").strip()
@@ -442,8 +445,10 @@ def fetch(url: str, dest: Path) -> None:
     )
 
 
-def tarball_signed(tarball: Path, sig: Path) -> bool:
-    """True when the pinned Arch Linux ARM key signed this tarball."""
+def tarball_signed(tarball: Path, sig: Path) -> int:
+    """When the pinned Arch Linux ARM key signed this tarball, or 0 if it did not."""
+    if not tarball.is_file() or not sig.is_file():
+        return 0
     with tempfile.TemporaryDirectory(prefix="up-alarm-gpg-") as home:
         keyring = Path(home) / "keyring.gpg"
         subprocess.check_call(
@@ -455,7 +460,19 @@ def tarball_signed(tarball: Path, sig: Path) -> bool:
             text=True,
             errors="replace",
         )
-    return out.returncode == 0 and "[GNUPG:] VALIDSIG " in out.stdout
+    if out.returncode != 0:
+        return 0
+    for line in out.stdout.splitlines():
+        if line.startswith("[GNUPG:] VALIDSIG "):
+            return int(line.split()[4])
+    return 0
+
+
+def signature_time(sig: Path) -> int:
+    """Claimed signing time, used only to order mirrors before verifying."""
+    out = subprocess.run(["gpg", "--batch", "--list-packets", str(sig)], capture_output=True, text=True, errors="replace")
+    found = re.search(r"created (\d+)", out.stdout)
+    return int(found.group(1)) if found else 0
 
 
 def ensure_tarball() -> Path:
@@ -464,22 +481,53 @@ def ensure_tarball() -> Path:
     tarball = cache / TARBALL_NAME
     sig = cache / (TARBALL_NAME + ".sig")
     partial = cache / (TARBALL_NAME + ".partial")
-    for mirror in TARBALL_MIRRORS:
-        url = mirror + TARBALL_NAME
-        try:
-            fetch(url + ".sig", sig)
-            if tarball.is_file() and tarball_signed(tarball, sig):
-                return tarball
+    with tempfile.TemporaryDirectory(prefix="alarm-sig-", dir=cache) as scratch:
+        offers = []
+        for index, mirror in enumerate(TARBALL_MIRRORS):
+            url = mirror + TARBALL_NAME
+            offer = Path(scratch) / f"{index}.sig"
+            try:
+                fetch(url + ".sig", offer)
+            except subprocess.CalledProcessError as exc:
+                print(f"{mirror} failed: {exc}")
+                continue
+            offers.append((signature_time(offer), url, offer))
+        if not offers:
+            raise SystemExit("no mirror served the Arch Linux ARM tarball signature")
+        offers.sort(key=lambda offer: -offer[0])
+
+        cached_at = tarball_signed(tarball, sig)
+        if not cached_at:
+            seen = set()
+            for _, _, offer in offers:
+                body = offer.read_bytes()
+                if body in seen:
+                    continue
+                seen.add(body)
+                cached_at = tarball_signed(tarball, offer)
+                if cached_at:
+                    shutil.copyfile(offer, sig)
+                    break
+
+        for claimed, url, offer in offers:
+            # A mirror that is behind must not replace a newer cached tarball.
+            if cached_at and claimed <= cached_at:
+                break
             print(f"Downloading {url}")
-            fetch(url, partial)
-        except subprocess.CalledProcessError as exc:
-            print(f"{mirror} failed: {exc}")
-            continue
-        if tarball_signed(partial, sig):
-            partial.replace(tarball)
+            try:
+                fetch(url, partial)
+            except subprocess.CalledProcessError as exc:
+                print(f"{url} failed: {exc}")
+                continue
+            signed_at = tarball_signed(partial, offer)
+            if signed_at > cached_at:
+                partial.replace(tarball)
+                shutil.copyfile(offer, sig)
+                return tarball
+            print(f"{url} is not a newer tarball signed by the Arch Linux ARM build key")
+        partial.unlink(missing_ok=True)
+        if cached_at:
             return tarball
-        print(f"{url} is not signed by the Arch Linux ARM build key")
-    partial.unlink(missing_ok=True)
     raise SystemExit("no mirror served an Arch Linux ARM tarball with a valid signature")
 
 
@@ -605,7 +653,9 @@ def source_digest() -> str:
             digest.update(str(path.relative_to(REPO)).encode() + b"\0")
             digest.update(os.readlink(path).encode() if path.is_symlink() else path.read_bytes())
             digest.update(b"\0")
-    digest.update((REPO / "tests" / "vm" / "fixtures" / "uefi-virtio-arm.conf").read_bytes())
+    # The install reads the answers, and seal runs the installed fallback helper.
+    for name in ("fixtures/uefi-virtio-arm.conf", "efi-fallback.sh"):
+        digest.update((REPO / "tests" / "vm" / name).read_bytes() + b"\0")
     return digest.hexdigest()
 
 
@@ -738,11 +788,15 @@ def run_modc(args) -> int:
                 return fail("unattended_install", SystemExit(out[-500:]), guest)
             note("UNATTENDED_INSTALL_OK")
             report.add("unattended_install", True, "UNATTENDED_INSTALL_OK")
+            # Unmounting the new root can take minutes under emulation.
+            ok, out = ssh_run(key, ssh_port, "root", FLUSH_COMMAND, 1800)
+            if not ok or "FLUSHED" not in out:
+                raise SystemExit(f"could not flush the installed disk: {out[-500:]}")
             ssh_run(key, ssh_port, "root", "systemctl poweroff", 30)
             try:
-                guest.wait_exit(timeout=120)
-            except Exception:
-                guest.terminate()
+                wait_suite_exit(guest, timeout=600)
+            except subprocess.TimeoutExpired:
+                raise SystemExit("the ARM installer did not shut down cleanly") from None
             (WORK / "installed.json").write_text(
                 json.dumps(
                     {"install": "UNATTENDED_INSTALL_OK", "commit": report.commit, "source": source}

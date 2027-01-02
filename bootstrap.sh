@@ -338,6 +338,13 @@ done
 
 update_progress 8 "$PROGRESS_TOTAL" "Generating fstab..."
 FSTAB_OUTPUT=$(genfstab -U /mnt 2>&1) || true
+# BEGIN fstab
+# Under emulation udev can take longer than the default 90 seconds to
+# publish the /boot device, and the boot then stops in emergency mode.
+if [ "$(up_machine_arch)" = aarch64 ]; then
+	FSTAB_OUTPUT=$(printf '%s\n' "$FSTAB_OUTPUT" | awk '!/^#/ && $2 == "/boot" { $4 = $4 ",x-systemd.device-timeout=10min" } { print }')
+fi
+# END fstab
 echo "$FSTAB_OUTPUT" >> /mnt/etc/fstab
 log_info "$FSTAB_OUTPUT"
 
