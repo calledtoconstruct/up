@@ -118,11 +118,24 @@ fi
 # then installing git tries to pull a newer openssl and breaks curl,
 # openssh, and pacman, because those still need libcrypto.so.3.
 boot="$ROOT/bootstrap.sh"
-if grep -q 'pacman -Syu --noconfirm --needed --quiet git gptfdisk cryptsetup dosfstools' "$boot" \
-	&& ! grep -q 'pacman -Sy --noconfirm --needed --quiet git gptfdisk cryptsetup' "$boot"; then
-	ok "bootstrap upgrades the installer before adding git, gptfdisk, cryptsetup, and dosfstools"
+prereqs() {
+	# Run only the prerequisite block with a recording run_and_log.
+	UP_MACHINE_ARCH=$1 bash -c '
+		source "$1/configs/scripts/package-groups.sh"
+		run_and_log() { echo "$*"; }
+		eval "$(sed -n "/^# BEGIN prerequisites/,/^# END prerequisites/p" "$1/bootstrap.sh")"
+	' _ "$ROOT"
+}
+if [ "$(prereqs aarch64)" = 'pacman -Syu --noconfirm --needed --quiet git gptfdisk cryptsetup dosfstools' ]; then
+	ok "bootstrap upgrades the ARM installer before adding git, gptfdisk, cryptsetup, and dosfstools"
 else
-	bad "bootstrap installs prerequisites without upgrading the installer"
+	bad "bootstrap installs ARM prerequisites without upgrading the installer"
+fi
+# Upgrading the x86 live ISO can remove the modules of its running kernel.
+if [ "$(prereqs x86_64)" = 'pacman -Sy --noconfirm --needed --quiet git gptfdisk cryptsetup' ]; then
+	ok "bootstrap does not upgrade the x86 live ISO"
+else
+	bad "bootstrap changed the x86 prerequisite install"
 fi
 # The Arch Linux ARM rootfs has no mkfs.fat. The x86 live ISO already ships it.
 if grep -q 'dosfstools' "$boot" && grep -q 'mkfs.fat -F32' "$boot"; then

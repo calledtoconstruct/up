@@ -80,10 +80,18 @@ if systemctl cat pacman-init.service >/dev/null 2>&1; then
 		pacman-key --populate
 	fi
 fi
-# Upgrade first. A sync without -u can pull a newer library that breaks
-# packages already installed on the Arch Linux ARM rootfs.
-# dosfstools provides mkfs.fat. The x86 live ISO ships it. Arch Linux ARM does not.
-run_and_log pacman -Syu --noconfirm --needed --quiet git gptfdisk cryptsetup dosfstools
+# BEGIN prerequisites
+if [ "$(up_machine_arch)" = aarch64 ]; then
+	# Upgrade first. A sync without -u can pull a newer library that breaks
+	# packages already installed on the Arch Linux ARM rootfs.
+	# dosfstools provides mkfs.fat. Arch Linux ARM does not ship it.
+	run_and_log pacman -Syu --noconfirm --needed --quiet git gptfdisk cryptsetup dosfstools
+else
+	# The x86 live ISO already ships dosfstools. Upgrading it can remove the
+	# modules of the kernel it is running.
+	run_and_log pacman -Sy --noconfirm --needed --quiet git gptfdisk cryptsetup
+fi
+# END prerequisites
 
 REPO_DIR="/root/up"
 cd "$REPO_DIR"
