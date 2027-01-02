@@ -1,0 +1,109 @@
+#!/bin/bash
+# The aarch64 image builder makes an Arch Linux ARM UEFI disk and targets
+# the second virtio disk, so the installer disk is not wiped.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+fail=0
+ok() { printf 'OK  %s\n' "$1"; }
+bad() { printf 'FAIL %s\n' "$1"; fail=1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+mkdir -p "$tmp/root/boot" "$tmp/root/usr/lib/systemd/boot/efi" "$tmp/root/etc"
+printf 'fake-image' > "$tmp/root/boot/Image"
+printf 'fake-initrd' > "$tmp/root/boot/initramfs-linux.img"
+printf 'fake-systemd-boot' > "$tmp/root/usr/lib/systemd/boot/efi/systemd-bootaa64.efi"
+printf 'old-fstab\n' > "$tmp/root/etc/fstab"
+( cd "$tmp/root" && bsdtar -czf "$tmp/alarm.tar.gz" boot usr etc )
+
+if python3 - "$ROOT" "$tmp/alarm.tar.gz" "$tmp/alarm.img" "$tmp/work" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("up_vm_run_arm", root / "tests" / "vm" / "run-arm.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.build_alarm_disk(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
+PY
+then
+	ok "build_alarm_disk finished"
+else
+	bad "build_alarm_disk failed"
+	exit "$fail"
+fi
+
+table=$(sfdisk -d "$tmp/alarm.img")
+if printf '%s\n' "$table" | grep -q 'label: gpt' \
+	&& printf '%s\n' "$table" | grep -q 'type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B' \
+	&& printf '%s\n' "$table" | grep -q 'type=0FC63DAF-8483-4772-8E79-3D69D8477DE4'; then
+	ok "installer disk is GPT with EFI and Linux root partitions"
+else
+	bad "installer disk partition table is wrong"
+	printf '%s\n' "$table"
+fi
+
+part_field() {
+	local type=$1
+	local key=$2
+	printf '%s\n' "$table" | awk -v type="$type" -v key="$key" '
+		index($0, "type=" type) {
+			if (match($0, key "=[ ]*[^, ]+")) {
+				s = substr($0, RSTART, RLENGTH)
+				sub(/^[^=]*=[ ]*/, "", s)
+				print s
+			}
+		}'
+}
+root_uuid=$(part_field 0FC63DAF-8483-4772-8E79-3D69D8477DE4 uuid)
+efi_start=$(part_field C12A7328-F81F-11D2-BA4B-00A0C93EC93B start)
+efi_size=$(part_field C12A7328-F81F-11D2-BA4B-00A0C93EC93B size)
+root_start=$(part_field 0FC63DAF-8483-4772-8E79-3D69D8477DE4 start)
+root_size=$(part_field 0FC63DAF-8483-4772-8E79-3D69D8477DE4 size)
+
+dd if="$tmp/alarm.img" of="$tmp/efi.img" bs=512 skip="$efi_start" count="$efi_size" status=none
+dd if="$tmp/alarm.img" of="$tmp/root.img" bs=512 skip="$root_start" count="$root_size" status=none
+
+mcopy_bin=$(command -v mcopy || true)
+if [ -z "$mcopy_bin" ] && [ -x /home/joseph/.cache/up-vm/aarch64-tools/root/usr/bin/mcopy ]; then
+	mcopy_bin=/home/joseph/.cache/up-vm/aarch64-tools/root/usr/bin/mcopy
+fi
+if [ -z "$mcopy_bin" ]; then
+	bad "mcopy is missing"
+else
+	"$mcopy_bin" -i "$tmp/efi.img" ::/EFI/BOOT/BOOTAA64.EFI "$tmp/bootaa64.efi"
+	"$mcopy_bin" -i "$tmp/efi.img" ::/Image "$tmp/Image"
+	"$mcopy_bin" -i "$tmp/efi.img" ::/initramfs-linux.img "$tmp/initramfs"
+	"$mcopy_bin" -i "$tmp/efi.img" ::/loader/entries/alarm.conf "$tmp/alarm.conf"
+	if [ "$(cat "$tmp/bootaa64.efi")" = "fake-systemd-boot" ] \
+		&& [ "$(cat "$tmp/Image")" = "fake-image" ] \
+		&& [ "$(cat "$tmp/initramfs")" = "fake-initrd" ]; then
+		ok "EFI partition has the bootloader, kernel, and initramfs"
+	else
+		bad "EFI partition is missing a boot file"
+	fi
+	if grep -q "root=PARTUUID=$root_uuid" "$tmp/alarm.conf" && grep -q 'console=ttyAMA0' "$tmp/alarm.conf"; then
+		ok "loader entry boots the root PARTUUID on ttyAMA0"
+	else
+		bad "loader entry is wrong: $(cat "$tmp/alarm.conf" 2>/dev/null || echo missing)"
+	fi
+fi
+
+owner=$(debugfs -R 'stat /etc/fstab' "$tmp/root.img" 2>/dev/null | awk '/User:/ {print $2}')
+if [ "$owner" = "0" ]; then
+	ok "root filesystem files are owned by uid 0"
+else
+	bad "root /etc/fstab owner is ${owner:-missing}"
+fi
+
+answers="$ROOT/tests/vm/fixtures/uefi-virtio-arm.conf"
+if grep -qx 'disk=/dev/vdb' "$answers" && ! grep -qx 'disk=auto' "$answers"; then
+	ok "ARM answers install onto /dev/vdb"
+else
+	bad "ARM answers do not pin the install disk to /dev/vdb"
+fi
+
+exit "$fail"
