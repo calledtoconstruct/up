@@ -155,7 +155,7 @@ def build_alarm_disk(tarball: Path, disk: Path, work: Path, pubkey: Path | None 
 
     fstab_text = (
         f"PARTUUID={root_uuid} / ext4 rw 0 1\n"
-        f"PARTUUID={efi_uuid} /boot/efi vfat rw 0 2\n"
+        f"PARTUUID={efi_uuid} /boot/efi vfat rw,x-systemd.device-timeout=5min 0 2\n"
     )
     pubkey_text = pubkey.read_text(encoding="utf-8") if pubkey else ""
     # One fakeroot session keeps extracted ownership and device nodes at uid 0.

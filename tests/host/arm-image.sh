@@ -106,6 +106,13 @@ else
 	else
 		bad "installer fstab PARTUUID case is wrong: ${fstab:-missing}"
 	fi
+	# udev can publish the EFI PARTUUID after the default 90s device timeout.
+	# That wait dropped the aarch64 installer into emergency mode.
+	if printf '%s\n' "$fstab" | grep -q "PARTUUID=$efi_uuid_lower /boot/efi vfat rw,x-systemd.device-timeout=5min "; then
+		ok "installer fstab waits five minutes for the EFI PARTUUID"
+	else
+		bad "installer fstab EFI timeout is too short: ${fstab:-missing}"
+	fi
 fi
 
 owner=$(debugfs -R 'stat /etc/fstab' "$tmp/root.img" 2>/dev/null | awk '/User:/ {print $2}')
