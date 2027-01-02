@@ -162,11 +162,11 @@ run_apps() {
 
     launch 'env LIBGL_ALWAYS_SOFTWARE=1 MOZ_WEBRENDER=0 firefox --new-instance --no-remote about:blank'
     check browser_proc wait_proc '[f]irefox' 45
-    check browser_window wait_tree Firefox 45
+    check browser_window wait_tree Firefox 180
 
     launch thunar
     check files_proc wait_proc '[t]hunar' 15
-    check files_window wait_tree Thunar 15
+    check files_window wait_tree Thunar 60
 
     launch 'env LIBGL_ALWAYS_SOFTWARE=1 alacritty --class up-nvim -e nvim /tmp/up-vm-nvim.txt'
     check nvim_proc wait_proc '[n]vim /tmp/up-vm-nvim.txt' 15

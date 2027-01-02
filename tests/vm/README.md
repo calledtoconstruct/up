@@ -41,6 +41,16 @@ python3 tests/vm/run.py --skip-install --boot-only
 # so it does not replace the suite disk. 15–60+ minutes.
 python3 tests/vm/run.py --modc-template --cpus 4 --ram-mb 8192 --disk-gb 40
 
+# aarch64 cloud image. Boots an Arch Linux ARM UEFI disk under qemu-system-aarch64,
+# installs onto a second disk, runs the desktop suites on an overlay, and seals
+# a clean copy of the installed disk.
+# Writes dist/up-<version>-aarch64.qcow2 and a .sha256 file.
+python3 tests/vm/run-arm.py --modc-template --cpus 4 --ram-mb 8192 --disk-gb 40
+
+# After a failed suite or seal, reuse that install and rerun every suite and
+# the seal. Refused when the installed sources have changed.
+python3 tests/vm/run-arm.py --modc-template --resume --cpus 4 --ram-mb 8192
+
 # Snapshot whatever is on the disk now as the post-OS base
 python3 tests/vm/run.py --skip-install --save-base --boot-only
 
@@ -119,6 +129,18 @@ ISO is only the live installer. The installed system comes from
    older Arch base to get past a failure.
 5. An existing machine keeps its disk. Later Arch packages arrive
    through `up-update`.
+6. The aarch64 image uses the same ship checks. Build it with
+   `python3 -u tests/vm/run-arm.py --modc-template --cpus 4 --ram-mb 8192 --disk-gb 40`.
+   Ship `dist/up-<version>-aarch64.qcow2` only when that run prints
+   `UNATTENDED_INSTALL_OK`, `SUITE_OK smoke`, `SUITE_OK appearance`,
+   `SUITE_OK apps`, `NO_TEST_RESIDUE`, and `SEAL_MODC_OK`, and the file
+   stays under 2 GiB. The suites run on an overlay, so their changes never
+   reach the sealed image. `tests/vm/work-modc-arm/up-target.qcow2` keeps
+   the finished install, and `--resume` reruns the suites and the seal from it.
+   The Arch Linux ARM tarball comes over HTTPS and must be signed by the
+   build key in `tests/vm/archlinuxarm-builder.asc`. Extracted QEMU and
+   firmware packages must carry a valid pacman signature.
+   The VM kernel cache is replaced when it does not match the ISO.
 
 ## Answers
 

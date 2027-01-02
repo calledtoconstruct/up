@@ -114,9 +114,67 @@ else
 	bad "setup.sh does not refuse BIOS boot on ARM"
 fi
 
+# The Arch Linux ARM rootfs can lag the mirror. pacman -Sy without -u
+# then installing git tries to pull a newer openssl and breaks curl,
+# openssh, and pacman, because those still need libcrypto.so.3.
+boot="$ROOT/bootstrap.sh"
+prereqs() {
+	# Run only the prerequisite block with a recording run_and_log.
+	UP_MACHINE_ARCH=$1 bash -c '
+		source "$1/configs/scripts/package-groups.sh"
+		run_and_log() { echo "$*"; }
+		eval "$(sed -n "/^# BEGIN prerequisites/,/^# END prerequisites/p" "$1/bootstrap.sh")"
+	' _ "$ROOT"
+}
+if [ "$(prereqs aarch64)" = 'pacman -Syu --noconfirm --needed --quiet git gptfdisk cryptsetup dosfstools' ]; then
+	ok "bootstrap upgrades the ARM installer before adding git, gptfdisk, cryptsetup, and dosfstools"
+else
+	bad "bootstrap installs ARM prerequisites without upgrading the installer"
+fi
+# Upgrading the x86 live ISO can remove the modules of its running kernel.
+if [ "$(prereqs x86_64)" = 'pacman -Sy --noconfirm --needed --quiet git gptfdisk cryptsetup' ]; then
+	ok "bootstrap does not upgrade the x86 live ISO"
+else
+	bad "bootstrap changed the x86 prerequisite install"
+fi
+# The Arch Linux ARM rootfs has no mkfs.fat. The x86 live ISO already ships it.
+if grep -q 'dosfstools' "$boot" && grep -q 'mkfs.fat -F32' "$boot"; then
+	ok "bootstrap installs dosfstools before it formats the EFI partition"
+else
+	bad "bootstrap formats EFI without installing dosfstools"
+fi
+fstab_for() {
+	UP_MACHINE_ARCH=$1 bash -c '
+		source "$1/configs/scripts/package-groups.sh"
+		FSTAB_OUTPUT=$(printf "# /dev/vdb2\nUUID=aaaa\t/\text4\trw,relatime\t0 1\n\nUUID=BBBB-CCCC\t/boot\tvfat\trw,fmask=0022\t0 2")
+		eval "$(sed -n "/^# BEGIN fstab/,/^# END fstab/p" "$1/bootstrap.sh")"
+		printf "%s\n" "$FSTAB_OUTPUT"
+	' _ "$ROOT"
+}
+# Under emulation udev can take longer than 90 seconds to publish /boot.
+arm_fstab=$(fstab_for aarch64)
+if printf '%s\n' "$arm_fstab" | grep -qP '^UUID=BBBB-CCCC\s+/boot\s+vfat\s+rw,fmask=0022,x-systemd.device-timeout=10min\s+0 2$' \
+	&& printf '%s\n' "$arm_fstab" | grep -qP '^UUID=aaaa\s+/\s+ext4\s+rw,relatime\s+0 1$' \
+	&& printf '%s\n' "$arm_fstab" | grep -qx '# /dev/vdb2'; then
+	ok "aarch64 waits longer for the /boot device"
+else
+	bad "aarch64 fstab does not wait longer for /boot: $arm_fstab"
+fi
+if ! fstab_for x86_64 | grep -q 'device-timeout'; then
+	ok "x86 fstab is unchanged"
+else
+	bad "x86 fstab changed"
+fi
+arm_builder="$ROOT/tests/vm/run-arm.py"
+if grep -q 'pacman -Syu --needed --noconfirm arch-install-scripts' "$arm_builder" \
+	&& ! grep -q 'pacman -Sy --needed --noconfirm arch-install-scripts' "$arm_builder"; then
+	ok "the aarch64 builder upgrades the installer before arch-install-scripts"
+else
+	bad "the aarch64 builder installs arch-install-scripts without upgrading"
+fi
+
 # The disk is partitioned in bootstrap.sh. Refusing BIOS only in setup.sh
 # is after the disk has already been erased.
-boot="$ROOT/bootstrap.sh"
 refuse_line=$(grep -n 'Start the installer in UEFI mode' "$boot" | head -1 | cut -d: -f1 || true)
 part_line=$(grep -n 'partition-standard.sh' "$boot" | head -1 | cut -d: -f1 || true)
 if [ -n "$refuse_line" ] && [ -n "$part_line" ] && [ "$refuse_line" -lt "$part_line" ] \
@@ -158,6 +216,38 @@ if [ -f "$ROOT/configs/pacman/up-arm-kernel.hook" ] \
 	ok "the pacman hook runs after the ARM kernel is installed"
 else
 	bad "the ARM kernel pacman hook is missing or points at the wrong path"
+fi
+
+# A new VM has empty firmware settings, so the sealed disk must boot the
+# architecture fallback. aarch64 firmware looks for BOOTAA64.EFI, not BOOTX64.EFI.
+fallback="$ROOT/tests/vm/efi-fallback.sh"
+if [ -x "$fallback" ]; then
+	tmp=$(mktemp -d)
+	mkdir -p "$tmp/arm/EFI/GRUB" "$tmp/x86/EFI/GRUB"
+	printf 'arm-grub\n' >"$tmp/arm/EFI/GRUB/grubaa64.efi"
+	printf 'x86-grub\n' >"$tmp/x86/EFI/GRUB/grubx64.efi"
+	if "$fallback" "$tmp/arm" aarch64 \
+		&& grep -qx 'arm-grub' "$tmp/arm/EFI/BOOT/BOOTAA64.EFI" \
+		&& [ ! -e "$tmp/arm/EFI/BOOT/BOOTX64.EFI" ]; then
+		ok "aarch64 seal writes the ARM fallback boot file"
+	else
+		bad "aarch64 seal did not write EFI/BOOT/BOOTAA64.EFI"
+	fi
+	if "$fallback" "$tmp/x86" x86_64 \
+		&& grep -qx 'x86-grub' "$tmp/x86/EFI/BOOT/BOOTX64.EFI"; then
+		ok "x86 seal still writes the x86 fallback boot file"
+	else
+		bad "x86 seal no longer writes EFI/BOOT/BOOTX64.EFI"
+	fi
+	rm -rf "$tmp"
+else
+	bad "tests/vm/efi-fallback.sh is missing"
+fi
+if grep -q 'efi-fallback.sh' "$ROOT/tests/vm/seal-modc.sh" \
+	&& grep -q 'uname -m' "$ROOT/tests/vm/seal-modc.sh"; then
+	ok "seal installs the fallback boot file for the guest architecture"
+else
+	bad "seal-modc.sh still requires only the x86 fallback boot file"
 fi
 
 if [ "$fail" -ne 0 ]; then

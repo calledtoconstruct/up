@@ -198,16 +198,21 @@ def _writable_copy(src: Path, dest: Path) -> None:
     dest.chmod(0o644)
 
 
+def _same_bytes(left: Path, right: Path) -> bool:
+    if not left.is_file() or not right.is_file():
+        return False
+    if left.stat().st_size == 0 or left.stat().st_size != right.stat().st_size:
+        return False
+    return left.read_bytes() == right.read_bytes()
+
+
 def extract_kernel(iso: Path, dest: Path) -> tuple[Path, Path]:
     dest.mkdir(parents=True, exist_ok=True)
     kernel = dest / "vmlinuz-linux"
     initrd = dest / "initramfs-linux.img"
-    # Do not compare mtimes: the kernel inside the ISO keeps its build date,
-    # which is older than the downloaded ISO file, so every run would re-copy.
-    if kernel.is_file() and initrd.is_file() and kernel.stat().st_size > 0:
-        kernel.chmod(0o644)
-        initrd.chmod(0o644)
-        return kernel, initrd
+    # Compare bytes, not mtimes. The kernel inside the ISO keeps its build
+    # date, which is older than the downloaded ISO, and a cached kernel from
+    # an earlier ISO will not load that ISO's 9p modules.
     bsdtar = which_or_die("bsdtar")
     scratch = dest / ".extract"
     if scratch.exists():
@@ -224,8 +229,13 @@ def extract_kernel(iso: Path, dest: Path) -> tuple[Path, Path]:
             "arch/boot/x86_64/initramfs-linux.img",
         ]
     )
-    _writable_copy(scratch / "arch/boot/x86_64/vmlinuz-linux", kernel)
-    _writable_copy(scratch / "arch/boot/x86_64/initramfs-linux.img", initrd)
+    extracted_kernel = scratch / "arch/boot/x86_64/vmlinuz-linux"
+    extracted_initrd = scratch / "arch/boot/x86_64/initramfs-linux.img"
+    if not _same_bytes(kernel, extracted_kernel) or not _same_bytes(initrd, extracted_initrd):
+        _writable_copy(extracted_kernel, kernel)
+        _writable_copy(extracted_initrd, initrd)
+    kernel.chmod(0o644)
+    initrd.chmod(0o644)
     shutil.rmtree(scratch, ignore_errors=True)
     return kernel, initrd
 
@@ -522,7 +532,7 @@ def _shlex_quote(value: str) -> str:
     return shlex.quote(value)
 
 
-def push_live_tools(key: Path, port: int) -> str:
+def push_live_tools(key: Path, port: int, timeout: int = 60) -> str:
     """Copy current bin/ + configs/ into the guest so suites test this tree.
 
     Installed guests may predate --invoke / --font / --image. 9p is not
@@ -552,7 +562,7 @@ def push_live_tools(key: Path, port: int) -> str:
             ssh_cmd(key, port, remote),
             input=proc.stdout,
             capture_output=True,
-            timeout=60,
+            timeout=timeout,
         )
         text = (out.stdout + out.stderr).decode("utf-8", errors="replace")
         if out.returncode == 0 and "OVERLAY_OK" in text:
