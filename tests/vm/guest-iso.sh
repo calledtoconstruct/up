@@ -43,6 +43,7 @@ mkdir -p /root/up
 tar -C /upsrc \
     --exclude='tests/vm/work' \
     --exclude='tests/vm/work-modc' \
+    --exclude='tests/vm/work-modc-arm' \
     --exclude='dist' \
     --exclude='.git' \
     --exclude='*.qcow2' \

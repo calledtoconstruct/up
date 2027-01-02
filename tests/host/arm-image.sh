@@ -8,6 +8,7 @@ fail=0
 ok() { printf 'OK  %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fail=1; }
 
+export MTOOLS_SKIP_CHECK=1
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -143,7 +144,7 @@ else
 	bad "ARM install command is $install_cmd"
 fi
 
-good_log=$'UNATTENDED_INSTALL_OK\nSUITE_OK smoke\nSUITE_OK appearance\nSUITE_OK apps\nSEAL_MODC_OK\n'
+good_log=$'UNATTENDED_INSTALL_OK\nSUITE_OK smoke\nSUITE_OK appearance\nSUITE_OK apps\nNO_TEST_RESIDUE\nSEAL_MODC_OK\n'
 printf 'small' > "$tmp/small.qcow2"
 truncate -s 2147483648 "$tmp/big.qcow2"
 if python3 - "$ROOT" "$good_log" "$tmp/small.qcow2" <<'PY'
@@ -230,7 +231,9 @@ spec.loader.exec_module(mod)
 print(mod.cache_root())
 PY
 ) || true
-if [ "$cache" = "/home/joseph/.cache/up-vm" ]; then
+if [ ! -d /home/joseph/.cache/up-vm ]; then
+	echo "SKIP no local Up VM cache on this host"
+elif [ "$cache" = "/home/joseph/.cache/up-vm" ]; then
 	ok "a temporary HOME still uses the Up VM cache"
 else
 	bad "VM cache resolved to $cache"
@@ -293,14 +296,15 @@ else
 	bad "aarch64 seal QEMU args omit discard=unmap: $discard_args"
 fi
 
-if grep -q 'vars_install' "$ROOT/tests/vm/run-arm.py" \
-	&& ! grep -q 'vars_boot = WORK / f"{suite}.vars.fd"' "$ROOT/tests/vm/run-arm.py" \
-	&& ! grep -q 'vars_seal = WORK / "seal.vars.fd"' "$ROOT/tests/vm/run-arm.py"; then
+if grep -q 'copy2(vars_install, vars_suite)' "$ROOT/tests/vm/run-arm.py" \
+	&& grep -q 'copy2(vars_install, vars_seal)' "$ROOT/tests/vm/run-arm.py"; then
 	ok "later aarch64 boots reuse the firmware variables written during install"
 else
 	bad "aarch64 suite or seal boot starts with empty firmware variables"
 fi
 
+# The display check needs the aarch64 emulator, which CI runners do not have.
+if command -v qemu-system-aarch64 >/dev/null || command -v pacman >/dev/null; then
 display=$(python3 - "$ROOT" <<'PY'
 import importlib.util
 import sys
@@ -324,6 +328,9 @@ if printf '%s\n' "$display" | grep -qx 'MODULE'; then
 	ok "the extracted aarch64 tools include the virtio-gpu-pci module"
 else
 	bad "the extracted aarch64 tools are missing hw-display-virtio-gpu-pci.so"
+fi
+else
+	echo "SKIP no aarch64 emulator on this host"
 fi
 
 if grep -q 'check browser_window wait_tree Firefox 180' "$ROOT/tests/vm/guest-apps.sh" \

@@ -44,7 +44,14 @@ jobs:
             gir1.2-gtk-3.0 \
             util-linux \
             procps \
-            psmisc
+            psmisc \
+            libarchive-tools \
+            fakeroot \
+            dosfstools \
+            e2fsprogs \
+            fdisk \
+            mtools \
+            gpgv
 
       - name: Run host tests
         working-directory: up

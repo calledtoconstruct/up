@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - An aarch64 install uses the Arch Linux ARM kernel and UEFI GRUB. BIOS boot on ARM stops before the disk is partitioned.
 - A release can publish `up-<version>-aarch64.qcow2` beside the amd64 image. There is still no ARM ISO.
+- The aarch64 image build checks the Arch Linux ARM signature, runs its tests on a scratch disk, and refuses to seal a disk that holds test changes.
 
 ### Fixed
 
