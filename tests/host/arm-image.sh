@@ -301,4 +301,29 @@ else
 	bad "aarch64 suite or seal boot starts with empty firmware variables"
 fi
 
+display=$(python3 - "$ROOT" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("up_vm_run_arm", root / "tests" / "vm" / "run-arm.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+qemu, _code, _vars = mod.find_aarch64_tools()
+print(mod.display_device(qemu))
+module = mod.tools_root() / "usr" / "lib" / "qemu" / "hw-display-virtio-gpu-pci.so"
+print("MODULE" if module.is_file() else "NO_MODULE")
+PY
+) || true
+if printf '%s\n' "$display" | grep -qx 'virtio-gpu-pci'; then
+	ok "aarch64 QEMU uses virtio-gpu-pci"
+else
+	bad "aarch64 QEMU display is not virtio-gpu-pci: $display"
+fi
+if printf '%s\n' "$display" | grep -qx 'MODULE'; then
+	ok "the extracted aarch64 tools include the virtio-gpu-pci module"
+else
+	bad "the extracted aarch64 tools are missing hw-display-virtio-gpu-pci.so"
+fi
+
 exit "$fail"

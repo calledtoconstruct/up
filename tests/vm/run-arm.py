@@ -247,19 +247,22 @@ def _first_file(candidates: list[Path]) -> Path | None:
     return None
 
 
-def ensure_extracted_tools() -> None:
+def gpu_module_dir() -> Path:
+    return tools_root() / "usr" / "lib" / "qemu"
+
+
+def gpu_modules_ready() -> bool:
+    module_dir = gpu_module_dir()
+    return (module_dir / "hw-display-virtio-gpu.so").is_file() and (
+        module_dir / "hw-display-virtio-gpu-pci.so"
+    ).is_file()
+
+
+def extract_packages(names: list[str]) -> None:
     root = tools_root()
-    qemu = root / "usr" / "bin" / "qemu-system-aarch64"
-    firmware = root / "usr" / "share" / "edk2" / "aarch64" / "QEMU_EFI.fd"
-    mcopy = root / "usr" / "bin" / "mcopy"
-    if qemu.is_file() and firmware.is_file() and mcopy.is_file():
-        return
     pkg_dir = cache_root() / "aarch64-tools" / "pkgs"
     pkg_dir.mkdir(parents=True, exist_ok=True)
-    urls = subprocess.check_output(
-        ["pacman", "-Sp", "qemu-system-aarch64", "edk2-aarch64", "mtools"],
-        text=True,
-    ).splitlines()
+    urls = subprocess.check_output(["pacman", "-Sp", *names], text=True).splitlines()
     root.mkdir(parents=True, exist_ok=True)
     for url in urls:
         url = url.strip()
@@ -271,6 +274,28 @@ def ensure_extracted_tools() -> None:
             subprocess.check_call(["curl", "-L", "--fail", "-o", str(partial), url])
             partial.replace(pkg)
         subprocess.check_call(["bsdtar", "-xf", str(pkg), "-C", str(root)])
+
+
+def ensure_extracted_tools() -> None:
+    root = tools_root()
+    qemu = root / "usr" / "bin" / "qemu-system-aarch64"
+    firmware = root / "usr" / "share" / "edk2" / "aarch64" / "QEMU_EFI.fd"
+    mcopy = root / "usr" / "bin" / "mcopy"
+    missing = []
+    if not (qemu.is_file() and firmware.is_file() and mcopy.is_file()):
+        missing.extend(["qemu-system-aarch64", "edk2-aarch64", "mtools"])
+    if not gpu_modules_ready():
+        missing.extend(
+            ["qemu-hw-display-virtio-gpu", "qemu-hw-display-virtio-gpu-pci"]
+        )
+    if missing:
+        extract_packages(missing)
+
+
+def prepare_qemu_modules() -> None:
+    """Extracted qemu does not search the host module directory."""
+    if gpu_modules_ready():
+        os.environ["QEMU_MODULE_DIR"] = str(gpu_module_dir())
 
 
 def find_aarch64_tools() -> tuple[Path, Path, Path]:
@@ -285,6 +310,9 @@ def find_aarch64_tools() -> tuple[Path, Path, Path]:
         Path("/usr/share/edk2/aarch64/QEMU_EFI.fd").is_file()
     ):
         ensure_extracted_tools()
+    elif not gpu_modules_ready():
+        ensure_extracted_tools()
+    prepare_qemu_modules()
     qemu = _first_file(
         [
             Path(shutil.which("qemu-system-aarch64") or ""),
@@ -311,6 +339,7 @@ def find_aarch64_tools() -> tuple[Path, Path, Path]:
 
 
 def qemu_device_present(qemu: Path, name: str) -> bool:
+    prepare_qemu_modules()
     out = subprocess.run(
         [str(qemu), "-device", "help"],
         capture_output=True,
