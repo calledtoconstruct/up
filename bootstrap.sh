@@ -82,7 +82,8 @@ if systemctl cat pacman-init.service >/dev/null 2>&1; then
 fi
 # Upgrade first. A sync without -u can pull a newer library that breaks
 # packages already installed on the Arch Linux ARM rootfs.
-run_and_log pacman -Syu --noconfirm --needed --quiet git gptfdisk cryptsetup
+# dosfstools provides mkfs.fat. The x86 live ISO ships it. Arch Linux ARM does not.
+run_and_log pacman -Syu --noconfirm --needed --quiet git gptfdisk cryptsetup dosfstools
 
 REPO_DIR="/root/up"
 cd "$REPO_DIR"
