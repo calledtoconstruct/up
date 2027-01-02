@@ -587,7 +587,7 @@ def run_modc(args) -> int:
             "root",
             "ping -c 1 -W 3 1.1.1.1 >/dev/null && "
             "pacman-key --init && pacman-key --populate archlinuxarm && "
-            "pacman -Sy --needed --noconfirm arch-install-scripts && "
+            "pacman -Syu --needed --noconfirm arch-install-scripts && "
             + INSTALL_COMMAND,
             args.install_timeout,
         )

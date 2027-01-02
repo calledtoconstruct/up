@@ -80,7 +80,9 @@ if systemctl cat pacman-init.service >/dev/null 2>&1; then
 		pacman-key --populate
 	fi
 fi
-run_and_log pacman -Sy --noconfirm --needed --quiet git gptfdisk cryptsetup
+# Upgrade first. A sync without -u can pull a newer library that breaks
+# packages already installed on the Arch Linux ARM rootfs.
+run_and_log pacman -Syu --noconfirm --needed --quiet git gptfdisk cryptsetup
 
 REPO_DIR="/root/up"
 cd "$REPO_DIR"

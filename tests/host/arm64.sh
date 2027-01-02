@@ -114,9 +114,26 @@ else
 	bad "setup.sh does not refuse BIOS boot on ARM"
 fi
 
+# The Arch Linux ARM rootfs can lag the mirror. pacman -Sy without -u
+# then installing git tries to pull a newer openssl and breaks curl,
+# openssh, and pacman, because those still need libcrypto.so.3.
+boot="$ROOT/bootstrap.sh"
+if grep -q 'pacman -Syu --noconfirm --needed --quiet git gptfdisk cryptsetup' "$boot" \
+	&& ! grep -q 'pacman -Sy --noconfirm --needed --quiet git gptfdisk cryptsetup' "$boot"; then
+	ok "bootstrap upgrades the installer before adding git, gptfdisk, and cryptsetup"
+else
+	bad "bootstrap installs prerequisites without upgrading the installer"
+fi
+arm_builder="$ROOT/tests/vm/run-arm.py"
+if grep -q 'pacman -Syu --needed --noconfirm arch-install-scripts' "$arm_builder" \
+	&& ! grep -q 'pacman -Sy --needed --noconfirm arch-install-scripts' "$arm_builder"; then
+	ok "the aarch64 builder upgrades the installer before arch-install-scripts"
+else
+	bad "the aarch64 builder installs arch-install-scripts without upgrading"
+fi
+
 # The disk is partitioned in bootstrap.sh. Refusing BIOS only in setup.sh
 # is after the disk has already been erased.
-boot="$ROOT/bootstrap.sh"
 refuse_line=$(grep -n 'Start the installer in UEFI mode' "$boot" | head -1 | cut -d: -f1 || true)
 part_line=$(grep -n 'partition-standard.sh' "$boot" | head -1 | cut -d: -f1 || true)
 if [ -n "$refuse_line" ] && [ -n "$part_line" ] && [ "$refuse_line" -lt "$part_line" ] \
