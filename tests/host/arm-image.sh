@@ -196,4 +196,21 @@ else
 	bad "VM README does not document run-arm.py --modc-template"
 fi
 
+cache=$(HOME=/tmp/up-arm-temp-home python3 - "$ROOT" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("up_vm_run_arm", root / "tests" / "vm" / "run-arm.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print(mod.cache_root())
+PY
+) || true
+if [ "$cache" = "/home/joseph/.cache/up-vm" ]; then
+	ok "a temporary HOME still uses the Up VM cache"
+else
+	bad "VM cache resolved to $cache"
+fi
+
 exit "$fail"

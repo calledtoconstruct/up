@@ -20,17 +20,30 @@ ROOT_START = EFI_START + EFI_SECTORS
 MIN_DISK_BYTES = 256 * 1024 * 1024
 EFI_TYPE = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 LINUX_TYPE = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
-TOOLS_ROOT = Path.home() / ".cache" / "up-vm" / "aarch64-tools" / "root"
+def cache_root() -> Path:
+    """The agent shell HOME is sometimes a temporary directory."""
+    home = Path(os.environ.get("HOME", "/home/joseph"))
+    candidate = home / ".cache" / "up-vm"
+    if candidate.is_dir():
+        return candidate
+    stable = Path("/home/joseph/.cache/up-vm")
+    if stable.is_dir():
+        return stable
+    return candidate
+
+
+def tools_root() -> Path:
+    return cache_root() / "aarch64-tools" / "root"
 
 
 def tool(name: str) -> str:
     found = shutil.which(name)
     if found:
         return found
-    cached = TOOLS_ROOT / "usr" / "bin" / name
+    cached = tools_root() / "usr" / "bin" / name
     if cached.is_file():
         return str(cached)
-    raise SystemExit(f"{name} not found. Install mtools, or extract it under {TOOLS_ROOT}.")
+    raise SystemExit(f"{name} not found. Install mtools, or extract it under {tools_root()}.")
 
 
 def disk_bytes_for(tarball: Path) -> int:
@@ -191,7 +204,7 @@ def build_alarm_disk(tarball: Path, disk: Path, work: Path, pubkey: Path | None 
     write_slice(root_img, disk, ROOT_START)
 
 
-CACHE = Path.home() / ".cache" / "up-vm"
+CACHE = cache_root()
 TARBALL_NAME = "ArchLinuxARM-aarch64-latest.tar.gz"
 TARBALL_URL = "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
 WORK = REPO / "tests" / "vm" / "work-modc-arm"
@@ -234,18 +247,19 @@ def _first_file(candidates: list[Path]) -> Path | None:
 
 
 def ensure_extracted_tools() -> None:
-    qemu = TOOLS_ROOT / "usr" / "bin" / "qemu-system-aarch64"
-    firmware = TOOLS_ROOT / "usr" / "share" / "edk2" / "aarch64" / "QEMU_EFI.fd"
-    mcopy = TOOLS_ROOT / "usr" / "bin" / "mcopy"
+    root = tools_root()
+    qemu = root / "usr" / "bin" / "qemu-system-aarch64"
+    firmware = root / "usr" / "share" / "edk2" / "aarch64" / "QEMU_EFI.fd"
+    mcopy = root / "usr" / "bin" / "mcopy"
     if qemu.is_file() and firmware.is_file() and mcopy.is_file():
         return
-    pkg_dir = CACHE / "aarch64-tools" / "pkgs"
+    pkg_dir = cache_root() / "aarch64-tools" / "pkgs"
     pkg_dir.mkdir(parents=True, exist_ok=True)
     urls = subprocess.check_output(
         ["pacman", "-Sp", "qemu-system-aarch64", "edk2-aarch64", "mtools"],
         text=True,
     ).splitlines()
-    TOOLS_ROOT.mkdir(parents=True, exist_ok=True)
+    root.mkdir(parents=True, exist_ok=True)
     for url in urls:
         url = url.strip()
         if not url:
@@ -255,7 +269,7 @@ def ensure_extracted_tools() -> None:
             partial = pkg.with_name(pkg.name + ".partial")
             subprocess.check_call(["curl", "-L", "--fail", "-o", str(partial), url])
             partial.replace(pkg)
-        subprocess.check_call(["bsdtar", "-xf", str(pkg), "-C", str(TOOLS_ROOT)])
+        subprocess.check_call(["bsdtar", "-xf", str(pkg), "-C", str(root)])
 
 
 def find_aarch64_tools() -> tuple[Path, Path, Path]:
@@ -273,19 +287,19 @@ def find_aarch64_tools() -> tuple[Path, Path, Path]:
     qemu = _first_file(
         [
             Path(shutil.which("qemu-system-aarch64") or ""),
-            TOOLS_ROOT / "usr" / "bin" / "qemu-system-aarch64",
+            tools_root() / "usr" / "bin" / "qemu-system-aarch64",
         ]
     )
     code = _first_file(
         [
             Path(code_override) if code_override else Path("/usr/share/edk2/aarch64/QEMU_EFI.fd"),
-            TOOLS_ROOT / "usr" / "share" / "edk2" / "aarch64" / "QEMU_EFI.fd",
+            tools_root() / "usr" / "share" / "edk2" / "aarch64" / "QEMU_EFI.fd",
         ]
     )
     variables = _first_file(
         [
             Path(vars_override) if vars_override else Path("/usr/share/edk2/aarch64/QEMU_VARS.fd"),
-            TOOLS_ROOT / "usr" / "share" / "edk2" / "aarch64" / "QEMU_VARS.fd",
+            tools_root() / "usr" / "share" / "edk2" / "aarch64" / "QEMU_VARS.fd",
         ]
     )
     if qemu is None:
@@ -374,8 +388,9 @@ def ssh_run(key: Path, port: int, user: str, remote: str, timeout: int) -> tuple
 
 
 def ensure_tarball() -> Path:
-    CACHE.mkdir(parents=True, exist_ok=True)
-    tarball = CACHE / TARBALL_NAME
+    cache = cache_root()
+    cache.mkdir(parents=True, exist_ok=True)
+    tarball = cache / TARBALL_NAME
     if not tarball.is_file() or tarball.stat().st_size < 100_000_000:
         partial = tarball.with_name(tarball.name + ".partial")
         subprocess.check_call(["curl", "-L", "--fail", "-o", str(partial), TARBALL_URL])
