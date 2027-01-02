@@ -138,7 +138,8 @@ ISO is only the live installer. The installed system comes from
    reach the sealed image. `tests/vm/work-modc-arm/up-target.qcow2` keeps
    the finished install, and `--resume` reruns the suites and the seal from it.
    The Arch Linux ARM tarball comes over HTTPS and must be signed by the
-   build key in `tests/vm/archlinuxarm-builder.asc`.
+   build key in `tests/vm/archlinuxarm-builder.asc`. Extracted QEMU and
+   firmware packages must carry a valid pacman signature.
    The VM kernel cache is replaced when it does not match the ISO.
 
 ## Answers

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import unquote
 
 REPO = Path(__file__).resolve().parents[2]
 SECTOR = 512
@@ -274,38 +275,94 @@ def gpu_modules_ready() -> bool:
     ).is_file()
 
 
+PACMAN_KEYRING = Path("/etc/pacman.d/gnupg")
+TOOL_PACKAGES = (
+    "qemu-system-aarch64",
+    "edk2-aarch64",
+    "mtools",
+    "qemu-hw-display-virtio-gpu",
+    "qemu-hw-display-virtio-gpu-pci",
+)
+
+
+def package_urls(names: list[str]) -> list[str]:
+    out = subprocess.check_output(["pacman", "-Sp", "--print-format", "%l", *names], text=True)
+    return [line.strip() for line in out.splitlines() if line.strip()]
+
+
+def package_signed(pkg: Path, sig: Path) -> bool:
+    """True when a key the host pacman keyring fully trusts signed this package."""
+    if not pkg.is_file() or not sig.is_file():
+        return False
+    out = subprocess.run(
+        [
+            "gpg", "--homedir", str(PACMAN_KEYRING), "--batch", "--no-permission-warning",
+            "--no-auto-key-retrieve", "--status-fd", "1", "--verify", str(sig), str(pkg),
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    status = out.stdout
+    return (
+        out.returncode == 0
+        and "[GNUPG:] VALIDSIG " in status
+        and ("[GNUPG:] TRUST_FULLY" in status or "[GNUPG:] TRUST_ULTIMATE" in status)
+    )
+
+
+def fetch_package(url: str, dest: Path) -> None:
+    try:
+        if url.startswith("file://"):
+            # pacman -Sp names its own cache when the package is already there.
+            shutil.copyfile(unquote(url[len("file://"):]), dest)
+        else:
+            fetch(url, dest)
+    except (subprocess.CalledProcessError, OSError) as exc:
+        raise SystemExit(f"could not fetch {url}: {exc}") from None
+
+
 def extract_packages(names: list[str]) -> None:
+    """Rebuild the extracted tools from packages with a valid pacman signature."""
     root = tools_root()
     pkg_dir = cache_root() / "aarch64-tools" / "pkgs"
     pkg_dir.mkdir(parents=True, exist_ok=True)
-    urls = subprocess.check_output(["pacman", "-Sp", *names], text=True).splitlines()
-    root.mkdir(parents=True, exist_ok=True)
-    for url in urls:
-        url = url.strip()
-        if not url:
-            continue
+    verified = []
+    for url in package_urls(names):
+        if not url.startswith(("https://", "file://")):
+            raise SystemExit(f"refusing to fetch a tool package without HTTPS: {url}")
         pkg = pkg_dir / url.rsplit("/", 1)[-1]
-        if not pkg.is_file() or pkg.stat().st_size == 0:
+        sig = pkg.with_name(pkg.name + ".sig")
+        if not sig.is_file():
+            fetch_package(url + ".sig", sig)
+        if not package_signed(pkg, sig):
             partial = pkg.with_name(pkg.name + ".partial")
-            subprocess.check_call(["curl", "-L", "--fail", "-o", str(partial), url])
+            fetch_package(url + ".sig", sig)
+            fetch_package(url, partial)
+            if not package_signed(partial, sig):
+                partial.unlink(missing_ok=True)
+                raise SystemExit(f"{url} has no valid pacman signature")
             partial.replace(pkg)
-        subprocess.check_call(["bsdtar", "-xf", str(pkg), "-C", str(root)])
+        verified.append(pkg)
+    fresh = root.with_name(root.name + ".new")
+    if fresh.exists():
+        shutil.rmtree(fresh)
+    fresh.mkdir(parents=True)
+    for pkg in verified:
+        subprocess.check_call(["bsdtar", "-xf", str(pkg), "-C", str(fresh)])
+    if root.exists():
+        shutil.rmtree(root)
+    fresh.replace(root)
 
 
-def ensure_extracted_tools() -> None:
+def ensure_extracted_tools(refresh: bool = False) -> None:
     root = tools_root()
-    qemu = root / "usr" / "bin" / "qemu-system-aarch64"
-    firmware = root / "usr" / "share" / "edk2" / "aarch64" / "QEMU_EFI.fd"
-    mcopy = root / "usr" / "bin" / "mcopy"
-    missing = []
-    if not (qemu.is_file() and firmware.is_file() and mcopy.is_file()):
-        missing.extend(["qemu-system-aarch64", "edk2-aarch64", "mtools"])
-    if not gpu_modules_ready():
-        missing.extend(
-            ["qemu-hw-display-virtio-gpu", "qemu-hw-display-virtio-gpu-pci"]
-        )
-    if missing:
-        extract_packages(missing)
+    present = all(
+        (root / name).is_file()
+        for name in ("usr/bin/qemu-system-aarch64", "usr/share/edk2/aarch64/QEMU_EFI.fd", "usr/bin/mcopy")
+    )
+    if refresh or not present or not gpu_modules_ready():
+        extract_packages(list(TOOL_PACKAGES))
 
 
 def prepare_qemu_modules() -> None:
@@ -314,7 +371,7 @@ def prepare_qemu_modules() -> None:
         os.environ["QEMU_MODULE_DIR"] = str(gpu_module_dir())
 
 
-def find_aarch64_tools() -> tuple[Path, Path, Path]:
+def find_aarch64_tools(refresh: bool = False) -> tuple[Path, Path, Path]:
     code_override = os.environ.get("UP_AARCH64_CODE")
     vars_override = os.environ.get("UP_AARCH64_VARS")
     if code_override or vars_override:
@@ -322,12 +379,7 @@ def find_aarch64_tools() -> tuple[Path, Path, Path]:
         variables = Path(vars_override or "")
         if not code.is_file() or not variables.is_file():
             raise SystemExit("aarch64 firmware not found")
-    if not shutil.which("qemu-system-aarch64") or not (
-        Path("/usr/share/edk2/aarch64/QEMU_EFI.fd").is_file()
-    ):
-        ensure_extracted_tools()
-    elif not gpu_modules_ready():
-        ensure_extracted_tools()
+    ensure_extracted_tools(refresh)
     prepare_qemu_modules()
     qemu = _first_file(
         [
@@ -677,8 +729,8 @@ def load_installed() -> dict:
     return record
 
 
-def wait_suite_exit(guest, timeout: float = 180, grace: float = 120) -> None:
-    """Let the suite shut the guest down, then press the power button."""
+def wait_guest_exit(guest, timeout: float = 180, grace: float = 120) -> None:
+    """Let the guest shut itself down, then press the power button."""
     try:
         guest.proc.wait(timeout=timeout)
         return
@@ -709,10 +761,10 @@ def run_modc(args) -> int:
         return 1
 
     try:
-        qemu_bin, code, vars_src = find_aarch64_tools()
+        qemu_bin, code, vars_src = find_aarch64_tools(refresh=True)
         display = display_device(qemu_bin)
         report.add("host_tools", True, f"qemu={qemu_bin} display={display}")
-    except SystemExit as exc:
+    except (Exception, SystemExit) as exc:
         return fail("host_tools", exc)
 
     target = WORK / "up-target.qcow2"
@@ -794,7 +846,7 @@ def run_modc(args) -> int:
                 raise SystemExit(f"could not flush the installed disk: {out[-500:]}")
             ssh_run(key, ssh_port, "root", "systemctl poweroff", 30)
             try:
-                wait_suite_exit(guest, timeout=600)
+                wait_guest_exit(guest, timeout=600)
             except subprocess.TimeoutExpired:
                 raise SystemExit("the ARM installer did not shut down cleanly") from None
             (WORK / "installed.json").write_text(
@@ -839,7 +891,12 @@ def run_modc(args) -> int:
                 raise SystemExit(f"{suite} suite failed")
             note(f"SUITE_OK {suite}")
             report.add(f"{suite}_suite", True, f"SUITE_OK {suite}")
-            wait_suite_exit(guest)
+            try:
+                wait_guest_exit(guest)
+            except subprocess.TimeoutExpired:
+                # The overlay is thrown away, so a forced stop loses nothing.
+                note(f"{suite}: guest did not shut down; stopped QEMU")
+                guest.terminate()
         except (Exception, SystemExit, KeyboardInterrupt) as exc:
             return fail(f"{suite}_suite", exc, guest)
 
@@ -873,7 +930,7 @@ def run_modc(args) -> int:
         note("SEAL_MODC_OK")
         guest.powerdown()
         try:
-            guest.wait_exit(timeout=120)
+            guest.wait_exit(timeout=600)
         except Exception:
             guest.terminate()
     except (Exception, SystemExit, KeyboardInterrupt) as exc:

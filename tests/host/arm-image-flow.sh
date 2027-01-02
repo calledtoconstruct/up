@@ -169,7 +169,8 @@ def build(case, mode="", resume=False):
         if mode == "suite" and name == "appearance":
             return False
         g.stopping = True
-        g.hang = mode == "hang"
+        g.hang = mode in ("hang", "wedged")
+        g.stuck = mode == "wedged"
         return True
 
     vm = types.SimpleNamespace(
@@ -185,7 +186,7 @@ def build(case, mode="", resume=False):
     arm.load_vm = lambda: vm
     arm.WORK = work
     arm.REPORT = tmp / case / "report.json"
-    arm.find_aarch64_tools = lambda: (Path("qemu"), Path("code"), vars_src)
+    arm.find_aarch64_tools = lambda refresh=False: (Path("qemu"), Path("code"), vars_src)
     arm.display_device = lambda q: "virtio-gpu-pci"
     arm.ensure_tarball = lambda: tarball
     arm.build_alarm_disk = lambda t, d, w, p=None: d.write_text("alarm")
@@ -271,6 +272,10 @@ r = build("hang", "hang")
 check("a slow suite shutdown gets a power button press while the guest runs",
       r.rc == 0 and all(g.powerdowns == [True] and not g.killed for g in r.guests[1:4]),
       str([(g.powerdowns, g.killed) for g in r.guests]))
+
+r = build("wedged", "wedged")
+check("a suite guest that never shuts down is stopped and the build goes on",
+      r.rc == 0 and all(g.killed for g in r.guests[1:4]), f"rc={r.rc}")
 
 good = "\n".join(["UNATTENDED_INSTALL_OK", "SUITE_OK smoke", "SUITE_OK appearance",
                   "SUITE_OK apps", "SEAL_MODC_OK"])
