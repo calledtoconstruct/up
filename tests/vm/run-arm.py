@@ -418,6 +418,7 @@ def qemu_args(
     ssh_port: int,
     work: Path,
     display: str,
+    discard: bool = False,
 ) -> list[str]:
     args = [
         str(qemu),
@@ -439,7 +440,10 @@ def qemu_args(
         f"if=pflash,format=raw,file={variables}",
     ]
     for disk in disks:
-        args.extend(["-drive", f"file={disk},if=virtio,format=qcow2"])
+        drive = f"file={disk},if=virtio,format=qcow2"
+        if discard:
+            drive += ",discard=unmap"
+        args.extend(["-drive", drive])
     args.extend(
         [
             "-netdev",
@@ -611,8 +615,6 @@ def run_modc(args) -> int:
     serial_boot = WORK / "serial-boot.log"
     suites = ("smoke", "appearance", "apps")
     for suite in suites:
-        vars_boot = WORK / f"{suite}.vars.fd"
-        shutil.copy2(vars_src, vars_boot)
         note(f"Booting installed aarch64 disk for suite: {suite}")
         guest = boot_qemu(
             vm,
@@ -622,7 +624,7 @@ def run_modc(args) -> int:
                 cpus=args.cpus,
                 disks=[target],
                 code=code,
-                variables=vars_boot,
+                variables=vars_install,
                 ssh_port=ssh_port,
                 work=WORK,
                 display=display,
@@ -659,8 +661,6 @@ def run_modc(args) -> int:
             print(exc)
             return 1
 
-    vars_seal = WORK / "seal.vars.fd"
-    shutil.copy2(vars_src, vars_seal)
     note("Booting installed disk to seal the aarch64 image...")
     guest = boot_qemu(
         vm,
@@ -670,10 +670,11 @@ def run_modc(args) -> int:
             cpus=args.cpus,
             disks=[target],
             code=code,
-            variables=vars_seal,
+            variables=vars_install,
             ssh_port=ssh_port,
             work=WORK,
             display=display,
+            discard=True,
         ),
         WORK / "serial-seal.log",
         mon,

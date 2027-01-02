@@ -257,4 +257,41 @@ else
 	bad "aarch64 QEMU args omit the option ROM directory: $qemu_args"
 fi
 
+discard_args=$(python3 - "$ROOT" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("up_vm_run_arm", root / "tests" / "vm" / "run-arm.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+args = mod.qemu_args(
+    qemu=Path("/usr/bin/qemu-system-aarch64"),
+    ram_mb=1024,
+    cpus=1,
+    disks=[Path("/tmp/up-arm-disk.qcow2")],
+    code=Path("/tmp/QEMU_EFI.fd"),
+    variables=Path("/tmp/QEMU_VARS.fd"),
+    ssh_port=2222,
+    work=Path("/tmp/up-arm-work"),
+    display="ramfb",
+    discard=True,
+)
+print(" ".join(args))
+PY
+) || true
+if printf '%s\n' "$discard_args" | grep -q 'discard=unmap'; then
+	ok "the aarch64 seal boot can discard freed blocks"
+else
+	bad "aarch64 seal QEMU args omit discard=unmap: $discard_args"
+fi
+
+if grep -q 'vars_install' "$ROOT/tests/vm/run-arm.py" \
+	&& ! grep -q 'vars_boot = WORK / f"{suite}.vars.fd"' "$ROOT/tests/vm/run-arm.py" \
+	&& ! grep -q 'vars_seal = WORK / "seal.vars.fd"' "$ROOT/tests/vm/run-arm.py"; then
+	ok "later aarch64 boots reuse the firmware variables written during install"
+else
+	bad "aarch64 suite or seal boot starts with empty firmware variables"
+fi
+
 exit "$fail"

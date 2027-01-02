@@ -160,6 +160,38 @@ else
 	bad "the ARM kernel pacman hook is missing or points at the wrong path"
 fi
 
+# A new VM has empty firmware settings, so the sealed disk must boot the
+# architecture fallback. aarch64 firmware looks for BOOTAA64.EFI, not BOOTX64.EFI.
+fallback="$ROOT/tests/vm/efi-fallback.sh"
+if [ -x "$fallback" ]; then
+	tmp=$(mktemp -d)
+	mkdir -p "$tmp/arm/EFI/GRUB" "$tmp/x86/EFI/GRUB"
+	printf 'arm-grub\n' >"$tmp/arm/EFI/GRUB/grubaa64.efi"
+	printf 'x86-grub\n' >"$tmp/x86/EFI/GRUB/grubx64.efi"
+	if "$fallback" "$tmp/arm" aarch64 \
+		&& grep -qx 'arm-grub' "$tmp/arm/EFI/BOOT/BOOTAA64.EFI" \
+		&& [ ! -e "$tmp/arm/EFI/BOOT/BOOTX64.EFI" ]; then
+		ok "aarch64 seal writes the ARM fallback boot file"
+	else
+		bad "aarch64 seal did not write EFI/BOOT/BOOTAA64.EFI"
+	fi
+	if "$fallback" "$tmp/x86" x86_64 \
+		&& grep -qx 'x86-grub' "$tmp/x86/EFI/BOOT/BOOTX64.EFI"; then
+		ok "x86 seal still writes the x86 fallback boot file"
+	else
+		bad "x86 seal no longer writes EFI/BOOT/BOOTX64.EFI"
+	fi
+	rm -rf "$tmp"
+else
+	bad "tests/vm/efi-fallback.sh is missing"
+fi
+if grep -q 'efi-fallback.sh' "$ROOT/tests/vm/seal-modc.sh" \
+	&& grep -q 'uname -m' "$ROOT/tests/vm/seal-modc.sh"; then
+	ok "seal installs the fallback boot file for the guest architecture"
+else
+	bad "seal-modc.sh still requires only the x86 fallback boot file"
+fi
+
 if [ "$fail" -ne 0 ]; then
 	echo "arm64: FAIL"
 	exit 1

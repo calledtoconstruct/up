@@ -283,17 +283,19 @@ sudo rm -rf /root/.ssh
 sudo bash /usr/local/share/up/configs/scripts/ssh-harden.sh
 sudo bash /usr/local/share/up/configs/scripts/setup-firewall.sh
 
-# A new VM has empty firmware settings, so it only boots EFI/BOOT/BOOTX64.EFI.
+# A new VM has empty firmware settings, so it only boots the architecture
+# fallback: EFI/BOOT/BOOTX64.EFI or EFI/BOOT/BOOTAA64.EFI.
 # The kernel is on that EFI partition, mounted at /boot, not on the root volume.
-if [ -f /boot/EFI/GRUB/grubx64.efi ]; then
-	sudo mkdir -p /boot/EFI/BOOT
-	sudo cp -f /boot/EFI/GRUB/grubx64.efi /boot/EFI/BOOT/BOOTX64.EFI
-fi
+sudo bash /usr/local/share/up/tests/vm/efi-fallback.sh /boot "$(uname -m)"
 boot_uuid=$(findmnt -no UUID /boot 2>/dev/null || true)
 if [ -n "$boot_uuid" ] && [ -f /boot/grub/grub.cfg ] && ! grep -q "fs-uuid --set=root ${boot_uuid}" /boot/grub/grub.cfg; then
 	sudo sed -i "s|^\\([[:space:]]*linux[[:space:]]\\)|search --no-floppy --fs-uuid --set=root ${boot_uuid}\\n\\1|" /boot/grub/grub.cfg
 fi
-if [ ! -s /boot/EFI/BOOT/BOOTX64.EFI ]; then
+case "$(uname -m)" in
+	aarch64) fallback=/boot/EFI/BOOT/BOOTAA64.EFI ;;
+	*) fallback=/boot/EFI/BOOT/BOOTX64.EFI ;;
+esac
+if [ ! -s "$fallback" ]; then
 	echo "seal-modc: no EFI fallback boot file" >&2
 	exit 1
 fi
