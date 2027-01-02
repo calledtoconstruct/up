@@ -326,4 +326,11 @@ else
 	bad "the extracted aarch64 tools are missing hw-display-virtio-gpu-pci.so"
 fi
 
+if grep -q 'check browser_window wait_tree Firefox 180' "$ROOT/tests/vm/guest-apps.sh" \
+	&& grep -q 'check files_window wait_tree Thunar 60' "$ROOT/tests/vm/guest-apps.sh"; then
+	ok "the apps suite waits for the Firefox and Thunar windows under aarch64 TCG"
+else
+	bad "the apps suite window waits are too short for aarch64 TCG"
+fi
+
 exit "$fail"
