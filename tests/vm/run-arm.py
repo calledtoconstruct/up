@@ -138,8 +138,9 @@ def build_alarm_disk(tarball: Path, disk: Path, work: Path, pubkey: Path | None 
         stdout=subprocess.DEVNULL,
     )
     table = sfdisk_table(disk)
-    root_uuid = partition_field(table, LINUX_TYPE, "uuid")
-    efi_uuid = partition_field(table, EFI_TYPE, "uuid")
+    # udev names /dev/disk/by-partuuid with the lowercase GPT UUID.
+    root_uuid = partition_field(table, LINUX_TYPE, "uuid").lower()
+    efi_uuid = partition_field(table, EFI_TYPE, "uuid").lower()
 
     efi_img = work / "efi.img"
     root_img = work / "root.img"

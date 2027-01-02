@@ -85,10 +85,26 @@ else
 	else
 		bad "EFI partition is missing a boot file"
 	fi
-	if grep -q "root=PARTUUID=$root_uuid" "$tmp/alarm.conf" && grep -q 'console=ttyAMA0' "$tmp/alarm.conf"; then
-		ok "loader entry boots the root PARTUUID on ttyAMA0"
+	# udev creates /dev/disk/by-partuuid from the lowercase GPT UUID.
+	# An uppercase PARTUUID never appears, and the initramfs drops to emergency mode.
+	root_uuid_lower=$(printf '%s' "$root_uuid" | tr 'A-F' 'a-f')
+	efi_uuid=$(part_field C12A7328-F81F-11D2-BA4B-00A0C93EC93B uuid)
+	efi_uuid_lower=$(printf '%s' "$efi_uuid" | tr 'A-F' 'a-f')
+	if grep -q "root=PARTUUID=$root_uuid_lower" "$tmp/alarm.conf" \
+		&& ! grep -q "root=PARTUUID=$root_uuid" "$tmp/alarm.conf" \
+		&& grep -q 'console=ttyAMA0' "$tmp/alarm.conf"; then
+		ok "loader entry boots the lowercase root PARTUUID on ttyAMA0"
 	else
 		bad "loader entry is wrong: $(cat "$tmp/alarm.conf" 2>/dev/null || echo missing)"
+	fi
+	fstab=$(debugfs -R 'cat /etc/fstab' "$tmp/root.img" 2>/dev/null || true)
+	if printf '%s\n' "$fstab" | grep -q "PARTUUID=$root_uuid_lower / " \
+		&& printf '%s\n' "$fstab" | grep -q "PARTUUID=$efi_uuid_lower /boot/efi " \
+		&& ! printf '%s\n' "$fstab" | grep -q "PARTUUID=$root_uuid" \
+		&& ! printf '%s\n' "$fstab" | grep -q "PARTUUID=$efi_uuid"; then
+		ok "installer fstab uses the lowercase PARTUUIDs udev creates"
+	else
+		bad "installer fstab PARTUUID case is wrong: ${fstab:-missing}"
 	fi
 fi
 
