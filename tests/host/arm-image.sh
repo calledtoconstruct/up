@@ -106,4 +106,81 @@ else
 	bad "ARM answers do not pin the install disk to /dev/vdb"
 fi
 
+output=$(python3 "$ROOT/tests/vm/run-arm.py" --print-output || true)
+case "$output" in
+	*up-0.6.10-aarch64.qcow2) ok "ARM image output is the aarch64 qcow2" ;;
+	*) bad "ARM image output is $output" ;;
+esac
+
+install_cmd=$(python3 "$ROOT/tests/vm/run-arm.py" --print-install-command || true)
+if printf '%s\n' "$install_cmd" | grep -q 'UP_ALLOW_UNATTENDED=1' \
+	&& printf '%s\n' "$install_cmd" | grep -q -- '--disk /dev/vdb'; then
+	ok "ARM install command allows the guest install and targets /dev/vdb"
+else
+	bad "ARM install command is $install_cmd"
+fi
+
+good_log=$'UNATTENDED_INSTALL_OK\nSUITE_OK smoke\nSUITE_OK appearance\nSUITE_OK apps\nSEAL_MODC_OK\n'
+printf 'small' > "$tmp/small.qcow2"
+truncate -s 2147483648 "$tmp/big.qcow2"
+if python3 - "$ROOT" "$good_log" "$tmp/small.qcow2" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("up_vm_run_arm", root / "tests" / "vm" / "run-arm.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+raise SystemExit(0 if mod.image_ready(sys.argv[2], Path(sys.argv[3])) else 1)
+PY
+then
+	ok "a sealed image under 2 GiB is ready to ship"
+else
+	bad "image_ready rejected a passing image"
+fi
+
+missing_seal=${good_log/SEAL_MODC_OK/}
+if python3 - "$ROOT" "$missing_seal" "$tmp/small.qcow2" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("up_vm_run_arm", root / "tests" / "vm" / "run-arm.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+raise SystemExit(0 if mod.image_ready(sys.argv[2], Path(sys.argv[3])) else 1)
+PY
+then
+	bad "image_ready accepted a log without SEAL_MODC_OK"
+else
+	ok "image_ready rejects a log without SEAL_MODC_OK"
+fi
+
+if python3 - "$ROOT" "$good_log" "$tmp/big.qcow2" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("up_vm_run_arm", root / "tests" / "vm" / "run-arm.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+raise SystemExit(0 if mod.image_ready(sys.argv[2], Path(sys.argv[3])) else 1)
+PY
+then
+	bad "image_ready accepted a 2 GiB image"
+else
+	ok "image_ready rejects an image that is not under 2 GiB"
+fi
+
+if UP_AARCH64_CODE=/no/such/up-aarch64-firmware UP_AARCH64_VARS=/no/such/up-aarch64-vars \
+	python3 "$ROOT/tests/vm/run-arm.py" --check-tools >"$tmp/tools.out" 2>"$tmp/tools.err"; then
+	bad "missing firmware did not stop the ARM builder"
+else
+	if grep -qi firmware "$tmp/tools.err" "$tmp/tools.out"; then
+		ok "missing aarch64 firmware stops the build"
+	else
+		bad "missing firmware error did not mention firmware: $(cat "$tmp/tools.err" "$tmp/tools.out")"
+	fi
+fi
+
 exit "$fail"
