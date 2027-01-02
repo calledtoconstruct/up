@@ -213,4 +213,32 @@ else
 	bad "VM cache resolved to $cache"
 fi
 
+qemu_args=$(python3 - "$ROOT" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("up_vm_run_arm", root / "tests" / "vm" / "run-arm.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+args = mod.qemu_args(
+    qemu=Path("/usr/bin/qemu-system-aarch64"),
+    ram_mb=1024,
+    cpus=1,
+    disks=[Path("/tmp/up-arm-disk.qcow2")],
+    code=Path("/tmp/QEMU_EFI.fd"),
+    variables=Path("/tmp/QEMU_VARS.fd"),
+    ssh_port=2222,
+    work=Path("/tmp/up-arm-work"),
+    display="ramfb",
+)
+print(" ".join(args))
+PY
+) || true
+if printf '%s\n' "$qemu_args" | grep -q -- '-L /usr/share/qemu'; then
+	ok "aarch64 QEMU loads option ROMs from /usr/share/qemu"
+else
+	bad "aarch64 QEMU args omit the option ROM directory: $qemu_args"
+fi
+
 exit "$fail"

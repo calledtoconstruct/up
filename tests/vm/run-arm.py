@@ -353,11 +353,13 @@ def ssh_base(key: Path, port: int, user: str) -> list[str]:
     ]
 
 
-def wait_ssh_user(key: Path, port: int, user: str, timeout: float) -> bool:
+def wait_ssh_user(key: Path, port: int, user: str, timeout: float, guest=None) -> bool:
     import time
 
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if guest is not None and guest.proc.poll() is not None:
+            return False
         try:
             out = subprocess.run(
                 ssh_base(key, port, user) + ["echo up-ssh-ok"],
@@ -418,6 +420,8 @@ def qemu_args(
 ) -> list[str]:
     args = [
         str(qemu),
+        "-L",
+        "/usr/share/qemu",
         "-machine",
         "virt",
         "-cpu",
@@ -490,9 +494,19 @@ def copy_repo(key: Path, port: int) -> None:
 
 
 def boot_qemu(vm, args: list[str], serial: Path, mon: Path):
+    import threading
+
     if mon.exists():
         mon.unlink()
-    return vm.Qemu(args, serial, monitor=mon)
+    guest = vm.Qemu(args, serial, monitor=mon)
+
+    def drain() -> None:
+        while guest.proc.poll() is None:
+            guest.read_some(1.0)
+        guest.read_some(0.1)
+
+    threading.Thread(target=drain, daemon=True).start()
+    return guest
 
 
 def run_modc(args) -> int:
@@ -552,8 +566,9 @@ def run_modc(args) -> int:
         mon,
     )
     try:
-        if not wait_ssh_user(key, ssh_port, "root", 900):
-            raise SystemExit("ARM installer SSH did not come up")
+        if not wait_ssh_user(key, ssh_port, "root", 900, guest):
+            tail = serial_install.read_text(errors="replace")[-1500:]
+            raise SystemExit(f"ARM installer SSH did not come up\n{tail}")
         copy_repo(key, ssh_port)
         subprocess.check_call(
             ssh_base(key, ssh_port, "root")
@@ -615,7 +630,7 @@ def run_modc(args) -> int:
             mon,
         )
         try:
-            if not wait_ssh_user(key, ssh_port, "tester", 900):
+            if not wait_ssh_user(key, ssh_port, "tester", 900, guest):
                 raise SystemExit(f"{suite}: SSH did not come up")
             ok, out = vm.ssh_script(
                 key, ssh_port, REPO / "tests" / "vm" / "guest-desktop.sh", "wait-i3", timeout=930
@@ -663,7 +678,7 @@ def run_modc(args) -> int:
         mon,
     )
     try:
-        if not wait_ssh_user(key, ssh_port, "tester", 900):
+        if not wait_ssh_user(key, ssh_port, "tester", 900, guest):
             raise SystemExit("seal SSH did not come up")
         ok, out = vm.ssh_script(
             key, ssh_port, REPO / "tests" / "vm" / "seal-modc.sh", "tester", timeout=3600
