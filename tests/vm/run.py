@@ -532,7 +532,7 @@ def _shlex_quote(value: str) -> str:
     return shlex.quote(value)
 
 
-def push_live_tools(key: Path, port: int) -> str:
+def push_live_tools(key: Path, port: int, timeout: int = 60) -> str:
     """Copy current bin/ + configs/ into the guest so suites test this tree.
 
     Installed guests may predate --invoke / --font / --image. 9p is not
@@ -562,7 +562,7 @@ def push_live_tools(key: Path, port: int) -> str:
             ssh_cmd(key, port, remote),
             input=proc.stdout,
             capture_output=True,
-            timeout=60,
+            timeout=timeout,
         )
         text = (out.stdout + out.stderr).decode("utf-8", errors="replace")
         if out.returncode == 0 and "OVERLAY_OK" in text:

@@ -138,6 +138,9 @@ def build(case, mode="", resume=False):
             write(g.disks[1], "INSTALLED")
             write(g.vars, "GRUB")
             return True, "UNATTENDED_INSTALL_OK"
+        if "default_device_timeout_sec" in remote:
+            write(g.disks[1], "PATIENT")
+            return (False, "no grub.cfg") if mode == "grub" else (True, "PATIENT_BOOT_OK")
         if "umount" in remote:
             if mode == "flush":
                 return False, "TIMEOUT"
@@ -179,6 +182,7 @@ def build(case, mode="", resume=False):
         free_port=lambda: 2222,
         ssh_script=ssh_script,
         ssh_cmd=real.ssh_cmd,
+        push_live_tools=real.push_live_tools,
         ssh_ok=real.ssh_ok,
         run_smoke_suite=lambda *a: suite("smoke"),
         run_named_suite=lambda name, *a: suite(name),
@@ -231,14 +235,14 @@ if r.out.is_file():
     check("suite changes stay out of the sealed image", "SUITE-" not in image, image)
     suites, seal = r.guests[1:4], r.guests[4]
     base = r.guests[0].disks[1]
-    check("the installed disk stays as installed", base.read_text() == "INSTALLED\n", base.read_text())
+    check("the installed disk stays as installed", base.read_text() == "INSTALLED\nPATIENT\n", base.read_text())
     check("suites share one overlay", len({g.disks[0] for g in suites}) == 1 and suites[0].disks[0] != base)
     check("the seal boot can discard", seal.discard)
     check("the install is flushed to disk before shutdown", r.guests[0].flushed)
     check("later boots keep the install firmware settings",
           all("GRUB" in g.vars_at_boot for g in r.guests[1:]))
 
-for mode in ("ssh", "flush", "stuck", "suite", "seal", "residue"):
+for mode in ("ssh", "grub", "flush", "stuck", "suite", "seal", "residue"):
     r = build(mode, mode)
     check(f"{mode} failure stops the guest and writes a report",
           r.rc == 1 and not any(g.alive for g in r.guests) and r.report.is_file() and not r.out.exists(),
@@ -251,7 +255,7 @@ for mode in ("suite", "seal"):
           r.rc == 0 and r.installs == 0 and len(r.guests) == 4
           and all(f"SUITE_OK {s}" in r.log for s in ("smoke", "appearance", "apps")), r.log[-600:])
     check(f"--resume after a {mode} failure seals a clean disk",
-          image == "INSTALLED\nSEALED\n", image)
+          image == "INSTALLED\nPATIENT\nSEALED\n", image)
 
 for mode in ("ssh", "flush", "stuck"):
     r = build(mode, resume=True)
@@ -295,11 +299,14 @@ seen = []
 slow_mod = arm.load_slow_vm(lambda: types.SimpleNamespace(
     ssh_cmd=lambda *a, **k: ["ConnectTimeout=5"],
     ssh_ok=lambda key, port, remote, timeout=30, user=None: seen.append(timeout),
-    ssh_script=lambda key, port, script, arg, timeout=90, env=None: seen.append(timeout)))
+    ssh_script=lambda key, port, script, arg, timeout=90, env=None: seen.append(timeout),
+    push_live_tools=lambda key, port, timeout=60: seen.append(timeout)))
 slow_mod.ssh_ok("k", 1, "true")
 slow_mod.ssh_script("k", 1, "s", "a", timeout=30)
 slow_mod.ssh_script("k", 1, "s", "a", timeout=3600)
 check("short aarch64 SSH commands get more time", seen == [120, 120, 3600])
+slow_mod.push_live_tools("k", 1)
+check("copying live tools into the aarch64 guest gets more time", seen[-1] >= 600)
 
 sys.exit(1 if failed else 0)
 PY
@@ -307,6 +314,34 @@ then
 	ok "aarch64 build flow"
 else
 	bad "aarch64 build flow"
+fi
+
+mnt="$tmp/mnt"
+mkdir -p "$mnt/boot/grub" "$mnt/etc/default"
+printf 'GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet"\nGRUB_CMDLINE_LINUX=""\n' >"$mnt/etc/default/grub"
+printf 'menuentry Up {\n\tlinux\t/vmlinuz-linux root=UUID=abc rw  loglevel=3 quiet\n\tinitrd\t/initramfs-linux.img\n}\n' >"$mnt/boot/grub/grub.cfg"
+cmd=$(python3 -B - "$ROOT" "$mnt" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("a", sys.argv[1] + "/tests/vm/run-arm.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+print(getattr(m, "PATIENT_BOOT_COMMAND", "false").replace("/mnt", sys.argv[2]))
+PY
+)
+opt=systemd.default_device_timeout_sec=600
+if bash -c "$cmd" | grep -q PATIENT_BOOT_OK \
+	&& grep -q "^GRUB_CMDLINE_LINUX_DEFAULT=\"loglevel=3 quiet $opt\"$" "$mnt/etc/default/grub" \
+	&& grep -q "root=UUID=abc rw  loglevel=3 quiet $opt$" "$mnt/boot/grub/grub.cfg" \
+	&& ! grep 'initrd' "$mnt/boot/grub/grub.cfg" | grep -q "$opt"; then
+	ok "the aarch64 image waits ten minutes for its disks"
+else
+	bad "the aarch64 image keeps the short device timeout"
+fi
+: >"$mnt/boot/grub/grub.cfg"
+if bash -c "$cmd" >/dev/null 2>&1; then
+	bad "a grub.cfg without a kernel line was accepted"
+else
+	ok "a grub.cfg without a kernel line stops the build"
 fi
 
 residue="$ROOT/tests/vm/check-residue.sh"

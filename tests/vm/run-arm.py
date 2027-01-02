@@ -238,6 +238,15 @@ INSTALL_COMMAND = (
     "--vm-test --disk /dev/vdb --ssh-pubkey /root/up-vm.pub"
 )
 
+# On a busy host an emulated guest can take longer than systemd's 90 seconds
+# to find its disks, and then stops in emergency mode.
+PATIENT = "systemd.default_device_timeout_sec=600"
+PATIENT_BOOT_COMMAND = (
+    f"sed -i 's/^\\(GRUB_CMDLINE_LINUX_DEFAULT=\"[^\"]*\\)\"/\\1 {PATIENT}\"/' /mnt/etc/default/grub && "
+    f"sed -i '/^[[:space:]]*linux[[:space:]]/s/$/ {PATIENT}/' /mnt/boot/grub/grub.cfg && "
+    f"grep -q '{PATIENT}' /mnt/etc/default/grub && grep -q '{PATIENT}' /mnt/boot/grub/grub.cfg && "
+    "echo PATIENT_BOOT_OK"
+)
 FLUSH_COMMAND = "sync && { umount -R /mnt || true; } && sync && echo FLUSHED"
 
 
@@ -436,6 +445,7 @@ def load_slow_vm(load=load_vm):
     """run.py helpers with SSH limits that suit an emulated guest."""
     vm = load()
     ssh_cmd, ssh_ok, ssh_script = vm.ssh_cmd, vm.ssh_ok, vm.ssh_script
+    push_live_tools = vm.push_live_tools
 
     def slow_cmd(*a, **k):
         return ["ConnectTimeout=60" if arg == "ConnectTimeout=5" else arg for arg in ssh_cmd(*a, **k)]
@@ -447,6 +457,7 @@ def load_slow_vm(load=load_vm):
         return ssh_script(key, port, script, arg, timeout=max(timeout, 120), env=env)
 
     vm.ssh_cmd, vm.ssh_ok, vm.ssh_script = slow_cmd, slow_ok, slow_script
+    vm.push_live_tools = lambda key, port: push_live_tools(key, port, timeout=600)
     return vm
 
 
@@ -858,6 +869,9 @@ def run_modc(args) -> int:
                 return fail("unattended_install", SystemExit(out[-500:]), guest)
             note("UNATTENDED_INSTALL_OK")
             report.add("unattended_install", True, "UNATTENDED_INSTALL_OK")
+            ok, out = ssh_run(key, ssh_port, "root", PATIENT_BOOT_COMMAND, 300)
+            if not ok or "PATIENT_BOOT_OK" not in out:
+                raise SystemExit(f"could not lengthen the disk timeout: {out[-500:]}")
             # Unmounting the new root can take minutes under emulation.
             ok, out = ssh_run(key, ssh_port, "root", FLUSH_COMMAND, 1800)
             if not ok or "FLUSHED" not in out:
